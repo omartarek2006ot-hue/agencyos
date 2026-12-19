@@ -1,36 +1,153 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AgencyOS
 
-## Getting Started
+**Everything your agency needs. One workspace.**
 
-First, run the development server:
+AgencyOS is an agency management system: clients, projects and campaigns, tasks, team, creative production, approvals, billing and campaign financial intelligence in one place. The first deployment is for **MUSE — Creating Influence**. The architecture is multi-tenant, so more organizations can be added later without a rebuild.
 
+> **Build status: Phase 1 (Foundation) complete.** Modules for later phases appear in the navigation with a clear "Scheduled · Phase N" page. None of them pretend to work. See [Roadmap](#roadmap).
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| App | Next.js 16 (App Router), React 19, TypeScript |
+| UI | Tailwind CSS v4, shadcn/ui-pattern components on Radix primitives, Lucide icons, Recharts |
+| Forms | React Hook Form and Zod. The same schemas validate on the client and again in server actions. |
+| Backend | Supabase: PostgreSQL, Auth, Row Level Security (Storage is used from Phase 4) |
+| Money | PostgreSQL `NUMERIC` and `decimal.js`. JavaScript floats are never used for money arithmetic. |
+| Tests | Vitest (unit), SQL test suite (RLS and integrity), Playwright (end-to-end smoke) |
+
+## Quick start
+
+### 1. Requirements
+- Node.js 20.9+ (22 recommended)
+- A Supabase project, **or** the [Supabase CLI](https://supabase.com/docs/guides/cli) with Docker for a local stack
+
+### 2. Install
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 3. Database
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Option A: hosted Supabase project**
+1. Create a project at supabase.com.
+2. Apply the migrations in `supabase/migrations/` in filename order. Either paste each one into the SQL editor, or run:
+   ```bash
+   npx supabase link --project-ref <your-project-ref>
+   npx supabase db push
+   ```
+3. Copy the Project URL, the anon key and the service role key (Project Settings → API) into `.env.local`.
+4. Under Authentication → URL Configuration, set the Site URL to your app URL and add `<app-url>/auth/callback` to the redirect URLs.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Option B: local Supabase (Docker)**
+```bash
+npx supabase init        # once; keeps the existing supabase/migrations folder
+npx supabase start       # prints the local URL, anon key and service_role key
+npx supabase db reset    # applies all migrations
+```
+Put the printed values into `.env.local` (`NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321`).
 
-## Learn More
+### 4. Run
+```bash
+npm run dev
+```
+Open http://localhost:3000.
+- **Real setup:** set `ALLOW_PUBLIC_SIGNUP=true`, sign up, and create the MUSE organization on the onboarding screen. You become its owner. Then set `ALLOW_PUBLIC_SIGNUP=false` and add everyone else from **Settings → Users & Permissions**. Only the first organization can be self-created; see [Multi-tenancy](#multi-tenancy).
+- **Demo data:** set `DEMO_USER_PASSWORD` and run `npm run seed:demo`. This creates MUSE with one demo user per role (`owner@demo.muse.test`, `ops@`, `am@`, `cd@`, `designer@`, `photo@`, `finance@`) plus sample clients, projects, tasks, events, invoices and payments. **Use it on development projects only.**
 
-To learn more about Next.js, take a look at the following resources:
+If the Supabase variables are missing, the app shows a `/setup` page explaining what to configure.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Environment variables
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Documented in [`.env.example`](.env.example).
 
-## Deploy on Vercel
+| Variable | Exposure | Purpose |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | public | Supabase API URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | public | Anon key. Safe to expose because all access goes through RLS. |
+| `NEXT_PUBLIC_APP_URL` | public | Used for auth email redirects |
+| `SUPABASE_SERVICE_ROLE_KEY` | **server only** | Creating users in Users & Permissions, and the seed script |
+| `ALLOW_PUBLIC_SIGNUP` | server | Enables `/signup` (bootstrap only) |
+| `DEMO_USER_PASSWORD` | seed script | Password for demo users |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The service role key is imported only in `src/lib/supabase/admin.ts`, which is marked `server-only`. It is used only after an explicit permission check.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` / `build` / `start` | Next.js |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run lint` | ESLint |
+| `npm test` | Vitest unit tests (money, date ranges, permissions, navigation filtering) |
+| `npm run test:db` | RLS and integrity tests. Needs `DATABASE_URL` pointing at a migrated database, e.g. `postgresql://postgres:postgres@127.0.0.1:54322/postgres` for the local CLI stack. Runs in a transaction and rolls back. |
+| `npm run test:e2e` | Playwright smoke test against a running, demo-seeded app (`BASE_URL`, `DEMO_USER_PASSWORD`) |
+| `npm run seed:demo` | Demo data (see above) |
+
+## Security model
+
+- **Row Level Security on every table.** Every organization-owned row has an `organization_id`. Policies call `has_permission(org, 'module.action')`, which joins the caller's active membership to the `role_permissions` matrix. The UI hides what a role can't do, but the database is the enforcement point.
+- **Roles:** Owner/Admin, Operations Manager, Account Manager, Creative Director, Designer/Editor, Photographer/Videographer, Finance Manager, Client. The full matrix is visible in **Users & Permissions**.
+- **Guards in the database:** only `users.manage` can change roles or status, only owners can grant the owner role, and the last active owner can't be demoted or removed. Cross-tenant references are rejected by `enforce_same_org` triggers.
+- **Audit trail:** a trigger writes every insert, update and delete on core tables to `audit_logs` (old and new row, changed fields, actor). The app can't edit or delete audit rows. A human-readable `activities` feed powers the dashboard.
+- **Financial integrity:**
+  - Invoice totals are computed in the database. Client-submitted totals are ignored.
+  - Issued invoices are locked; cancel and re-issue instead.
+  - Payments can't be edited or deleted, only voided with a reason.
+  - Overpayments and currency mismatches are rejected.
+  - Exchange rates are frozen on each document.
+  - Dashboard money figures travel as strings to preserve `NUMERIC` precision.
+- **Agency billing vs campaign money:** Invoices and payments are MUSE's own revenue. They are kept separate from campaign advertising revenue and spend, which arrive in Phase 3.
+
+## Multi-tenancy
+
+The data model supports any number of organizations, and a user can belong to several (there is an org switcher in the user menu). For the MUSE-only deployment, `platform_settings.allow_multi_org = false`. Only the first organization can be self-created. Later signups must be added by an administrator. To open the platform to more agencies:
+```sql
+update public.platform_settings set allow_multi_org = true;
+```
+
+## Project structure
+
+```
+src/
+  app/
+    (auth)/            login, signup, onboarding
+    (app)/             authenticated shell: dashboard, settings, module routes
+    auth/callback/     email-link code exchange
+    portal/            external client portal (Phase 4)
+  components/
+    ui/                design-system primitives (button, dialog, table, …)
+    layout/            sidebar, app shell, navigation config
+    shared/            page header, stat card, empty/error states, badges
+  features/<module>/   schemas (Zod), server actions, queries and module UI
+  lib/
+    auth/              session context, permissions
+    supabase/          browser, server, admin and proxy clients
+    money.ts           decimal-safe money helpers
+  proxy.ts             session refresh and route protection (Next 16 "proxy", formerly middleware)
+supabase/
+  migrations/          SQL migrations (source of truth for schema, RLS and triggers)
+  tests/               SQL RLS and integrity tests
+scripts/seed-demo.ts   DEMO data seed
+tests/unit, tests/e2e
+```
+
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| 1. Foundation | Setup, schema, auth, RBAC and RLS, design system, sidebar, dashboard, Users & Permissions, General settings, Audit logs | ✅ Done |
+| 2. Operations | Clients (CRM), Projects & Campaigns, Tasks (list, Kanban, calendar), Team, Calendar | Next |
+| 3. Financial Intelligence | Financial tables, revenue and expense entry, budgets, calculation engine, client and campaign dashboards, invoices UI, reports (PDF/Excel) | Planned |
+| 4. Creative Studio | Content planner, production, media library (Storage), approvals, client portal | Planned |
+| 5. Automations | Meta, Google Ads and TikTok integrations, sync, attribution, alerts, forecasting | Planned |
+| 6. AI | Assistant grounded in authorized AgencyOS data | Planned |
+
+## Notes
+- The shadcn/ui CLI wasn't used. The components in `src/components/ui` follow shadcn's pattern (Radix, `cva`, `cn`) and are owned in-repo.
+- Next.js 16's `cacheComponents` is off. Every page is per-user and permission-filtered, so pages render dynamically.
+- To generate typed Supabase clients later: `npx supabase gen types typescript --local > src/types/database.ts`.

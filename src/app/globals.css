@@ -1,26 +1,73 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   AgencyOS design tokens — charcoal surfaces, muted luxury gold accent.
+   ========================================================================== */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #0c0c0d;
+  --surface: #131315;
+  --surface-2: #19191c;
+  --surface-3: #212125;
+  --border: #2a2a2f;
+  --border-strong: #38383e;
+  --foreground: #f2f0eb;
+  --muted: #9a968d;        /* warm grey */
+  --subtle: #6d6a64;
+  --gold: #c6a664;
+  --gold-strong: #d6ba7e;
+  --gold-soft: rgb(198 166 100 / 0.12);
+  --success: #5fa877;
+  --success-soft: rgb(95 168 119 / 0.12);
+  --danger: #cf6157;
+  --danger-soft: rgb(207 97 87 / 0.12);
+  --warning: #d29b45;
+  --warning-soft: rgb(210 155 69 / 0.12);
+  --info: #7c98b6;
+  --info-soft: rgb(124 152 182 / 0.12);
+  --ring: rgb(198 166 100 / 0.55);
+  --chart-1: #c4943c;  /* validated: L/chroma/contrast on --surface */
+  color-scheme: dark;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-gold: var(--gold);
+  --color-gold-strong: var(--gold-strong);
+  --color-gold-soft: var(--gold-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@layer base {
+  * { border-color: var(--border); }
+  html, body { background: var(--background); color: var(--foreground); }
+  body { font-family: var(--font-sans); font-feature-settings: "cv11", "ss01"; }
+  ::selection { background: rgb(198 166 100 / 0.3); }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.7); }
+  * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-}
+.tabular { font-variant-numeric: tabular-nums; }

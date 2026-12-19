@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // AgencyOS pages are per-user, permission-filtered and backed by RLS, so they
+  // are rendered dynamically on every request. Cache Components is left off.
+  poweredByHeader: false,
+  devIndicators: { position: "bottom-right" },
   turbopack: {
     rules: {
       "*.css": {
@@ -11,6 +12,9 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  images: {
+    remotePatterns: [{ protocol: "https", hostname: "*.supabase.co" }],
   },
 };
 

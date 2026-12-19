@@ -1,0 +1,49 @@
+# AgencyOS Architecture
+
+## Principles
+1. **The database is the security boundary.** RLS policies plus integrity triggers. Server actions validate input and check permissions too, but never instead of RLS.
+2. **One source of truth per concern.** Schema, policies and the role→permission matrix live in SQL migrations. Zod schemas are shared between client forms and server actions.
+3. **Money is exact.** `NUMERIC` columns, aggregation in SQL, values sent to the browser as strings, arithmetic in `decimal.js`. Floats appear only at the final rendering step (bar heights, `Intl` formatting).
+4. **Feature modules.** `src/features/<module>` owns its schemas, actions, queries and module-specific UI. `src/components` holds only cross-cutting UI.
+5. **Honest UI.** Modules that aren't built yet say so. Integrations will never show "connected" without a real authorized connection.
+
+## Request flow
+```
+Browser → proxy.ts (refresh Supabase session, redirect anonymous users)
+        → (app)/layout.tsx → getAuthState()  [cached per request]
+             user (auth.getUser) → memberships → active org (cookie aos_org)
+             → my_permissions(org) RPC → PermissionSet
+        → page: requireContext('perm') → queries via user-scoped Supabase client (RLS)
+Mutations: client form (RHF + Zod) → server action → requirePermission() → Zod parse
+           → Supabase (RLS + triggers) → revalidatePath → toast
+```
+
+## Data model (Phase 1)
+
+| Area | Tables |
+|---|---|
+| Tenancy and identity | `organizations`, `profiles` (1:1 `auth.users`), `organization_members` (role, status, capacity, `client_id` for portal users), `platform_settings` |
+| Authorization | `permissions`, `role_permissions`; functions `has_permission`, `is_org_staff`, `my_permissions`, `create_organization` |
+| Audit | `audit_logs` (immutable diff), `activities` (feed); generic trigger `audit_row_change` |
+| Operations | `clients`, `projects` (`kind` = project or campaign), `project_members`, `tasks`, `calendar_events`, `calendar_event_attendees` |
+| Agency billing | `invoices`, `invoice_items`, `payments`, `invoice_counters` |
+| Reference | `currencies` |
+| Reporting | `dashboard_summary(org, from, to)`, which runs as SECURITY INVOKER so RLS applies |
+
+Every organization-owned table has `organization_id uuid not null`, UUID primary keys, foreign keys, indexes on the common filters, and `created_at`/`updated_at`.
+
+### Planned for Phase 3 (financial intelligence)
+`financial_profiles`, `campaign_budgets` (expected values per category), `financial_revenues` (source, attribution status, verification status, refunds), `financial_expenses` (category, payment status, receipt in Storage), `currency_rates`, `financial_forecasts`, `financial_adjustments` (corrections are appended, never overwritten), `financial_audit_logs`. The calculation engine will be a pure TypeScript module (decimal.js) with N/A for zero denominators, mirrored by SQL views for aggregates and fully unit-tested.
+
+### Planned for Phase 5 (advertising)
+`ad_platform_connections` (tokens encrypted and server-only), `ad_accounts`, `ad_campaign_mappings` (one internal campaign to many external ones, mapped manually), `ad_performance_daily` (platform-reported values kept separate from AgencyOS-calculated metrics, unique per platform, campaign and date for duplicate detection), plus sync logs.
+
+## Roles → permissions
+Defined in `20261219000001_foundation.sql`. Summary:
+- **Owner:** everything.
+- **Operations Manager:** all operations including deletes, team management, read-only finance, audit.
+- **Account Manager:** clients, projects, tasks, calendar, creative, read-only finance.
+- **Creative Director:** projects, tasks, creative, approvals.
+- **Designer / Photographer:** read clients and projects, work on tasks and creative.
+- **Finance Manager:** finance and invoices (write), integrations, audit.
+- **Client:** portal only. Sees no internal data until the Phase 4 portal policies are added.
