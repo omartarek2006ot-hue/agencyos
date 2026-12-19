@@ -34,13 +34,16 @@ insert into auth.users (id, email, aud, role, instance_id) values
   ('00000000-0000-0000-0000-0000000000a4', 'outsider@other.test','authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'),
   ('00000000-0000-0000-0000-0000000000a5', 'client@brand.test',  'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000');
 
-select pg_temp.expect((select count(*) from public.profiles where email like '%.test') = 5, 'profiles auto-created for new auth users');
+select pg_temp.expect((select count(*) from public.profiles where id::text like '00000000-0000-0000-0000-0000000000a_') = 5, 'profiles auto-created for new auth users');
+
+-- Works on empty and already-seeded databases: allow the fixture owner to bootstrap.
+update public.platform_settings set allow_multi_org = true;
 
 -- Owner bootstraps MUSE through the RPC.
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
-select public.create_organization('MUSE', 'muse', 'EGP', 'Creating Influence');
+select public.create_organization('MUSE (test)', 'rls-test-muse', 'EGP', 'Creating Influence');
 select pg_temp.expect((select count(*) from public.organizations) = 1, 'owner sees own organization');
-select pg_temp.expect(public.current_member_role((select id from public.organizations where slug='muse')) = 'owner', 'creator becomes owner');
+select pg_temp.expect(public.current_member_role((select id from public.organizations where slug='rls-test-muse')) = 'owner', 'creator becomes owner');
 
 do $$ begin
   perform public.create_organization('Second', 'second', 'EGP', null);
@@ -49,9 +52,11 @@ exception when insufficient_privilege then raise notice 'ok - a member cannot cr
 end $$;
 
 -- A second organization is refused while multi-org is disabled.
+select pg_temp.as_admin();
+update public.platform_settings set allow_multi_org = false;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a4');
 do $$ begin
-  perform public.create_organization('Other Agency', 'other-agency', 'USD', null);
+  perform public.create_organization('Other Agency', 'rls-test-other', 'USD', null);
   raise exception 'FAILED: second tenant should be refused while multi-org is off';
 exception when insufficient_privilege then raise notice 'ok - single-organization deployment enforced';
 end $$;
@@ -60,23 +65,23 @@ end $$;
 select pg_temp.as_admin();
 update public.platform_settings set allow_multi_org = true;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a4');
-select set_config('test.other_org', public.create_organization('Other Agency', 'other-agency', 'USD', null)::text, false);
-insert into public.clients (organization_id, name) select id, 'Outsider Client' from public.organizations where slug = 'other-agency';
+select set_config('test.other_org', public.create_organization('Other Agency', 'rls-test-other', 'USD', null)::text, false);
+insert into public.clients (organization_id, name) select id, 'Outsider Client' from public.organizations where slug = 'rls-test-other';
 
 -- Owner adds staff.
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
 insert into public.organization_members (organization_id, user_id, role)
-select id, '00000000-0000-0000-0000-0000000000a2', 'designer' from public.organizations where slug = 'muse';
+select id, '00000000-0000-0000-0000-0000000000a2', 'designer' from public.organizations where slug = 'rls-test-muse';
 insert into public.organization_members (organization_id, user_id, role)
-select id, '00000000-0000-0000-0000-0000000000a3', 'finance_manager' from public.organizations where slug = 'muse';
+select id, '00000000-0000-0000-0000-0000000000a3', 'finance_manager' from public.organizations where slug = 'rls-test-muse';
 
 insert into public.clients (id, organization_id, name, status)
-select '00000000-0000-0000-0000-0000000000c1', id, 'Nile Cosmetics', 'active' from public.organizations where slug = 'muse';
+select '00000000-0000-0000-0000-0000000000c1', id, 'Nile Cosmetics', 'active' from public.organizations where slug = 'rls-test-muse';
 insert into public.projects (id, organization_id, client_id, name, kind, type, budget)
 select '00000000-0000-0000-0000-0000000000b1', id, '00000000-0000-0000-0000-0000000000c1', 'Summer Glow', 'campaign', 'social_media_campaign', 150000.50
-from public.organizations where slug = 'muse';
+from public.organizations where slug = 'rls-test-muse';
 insert into public.tasks (organization_id, project_id, title, assignee_id)
-select id, '00000000-0000-0000-0000-0000000000b1', 'Shoot moodboard', '00000000-0000-0000-0000-0000000000a2' from public.organizations where slug = 'muse';
+select id, '00000000-0000-0000-0000-0000000000b1', 'Shoot moodboard', '00000000-0000-0000-0000-0000000000a2' from public.organizations where slug = 'rls-test-muse';
 
 select pg_temp.expect((select client_id from public.tasks where title = 'Shoot moodboard') = '00000000-0000-0000-0000-0000000000c1', 'task inherits client from project');
 select pg_temp.expect((select count(*) from public.clients) = 1, 'owner sees only MUSE clients (tenant isolation)');
@@ -96,7 +101,7 @@ select pg_temp.expect((select count(*) from public.clients) = 1, 'designer can r
 select pg_temp.expect((select count(*) from public.invoices) = 0, 'designer sees no invoices');
 select pg_temp.expect((select count(*) from public.audit_logs) = 0, 'designer cannot read audit logs');
 do $$ begin
-  insert into public.clients (organization_id, name) select id, 'Nope' from public.organizations where slug = 'muse';
+  insert into public.clients (organization_id, name) select id, 'Nope' from public.organizations where slug = 'rls-test-muse';
   raise exception 'FAILED: designer should not create clients';
 exception when insufficient_privilege then raise notice 'ok - designer cannot create clients';
 end $$;
@@ -117,11 +122,11 @@ end $$;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 insert into public.invoices (id, organization_id, client_id, currency, due_date, discount_amount)
 select '00000000-0000-0000-0000-0000000000d1', id, '00000000-0000-0000-0000-0000000000c1', 'EGP', current_date + 14, 100
-from public.organizations where slug = 'muse';
+from public.organizations where slug = 'rls-test-muse';
 insert into public.invoice_items (organization_id, invoice_id, description, quantity, unit_price, tax_rate)
-select id, '00000000-0000-0000-0000-0000000000d1', 'Monthly retainer', 1, 10000.00, 14 from public.organizations where slug = 'muse';
+select id, '00000000-0000-0000-0000-0000000000d1', 'Monthly retainer', 1, 10000.00, 14 from public.organizations where slug = 'rls-test-muse';
 insert into public.invoice_items (organization_id, invoice_id, description, quantity, unit_price, tax_rate)
-select id, '00000000-0000-0000-0000-0000000000d1', 'Photography day', 2.5, 3333.33, 0 from public.organizations where slug = 'muse';
+select id, '00000000-0000-0000-0000-0000000000d1', 'Photography day', 2.5, 3333.33, 0 from public.organizations where slug = 'rls-test-muse';
 
 -- 10000 + 8333.33 (2.5 × 3333.33 = 8333.325 → 8333.33) ; tax 1400 ; discount 100
 select pg_temp.expect((select subtotal = 18333.33 and tax_total = 1400.00 and total = 19633.33 from public.invoices where id = '00000000-0000-0000-0000-0000000000d1'), 'invoice totals computed in NUMERIC');
@@ -132,26 +137,26 @@ select pg_temp.expect((select total = 19633.33 from public.invoices where id = '
 
 do $$ begin
   insert into public.payments (organization_id, invoice_id, client_id, amount, currency)
-  select id, '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 10, 'EGP' from public.organizations where slug = 'muse';
+  select id, '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 10, 'EGP' from public.organizations where slug = 'rls-test-muse';
   raise exception 'FAILED: payment on a draft should be refused';
 exception when object_not_in_prerequisite_state then raise notice 'ok - payments refused on draft invoices';
 end $$;
 
 update public.invoices set status = 'sent' where id = '00000000-0000-0000-0000-0000000000d1';
 insert into public.payments (organization_id, invoice_id, client_id, amount, currency)
-select id, '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 5000, 'EGP' from public.organizations where slug = 'muse';
+select id, '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 5000, 'EGP' from public.organizations where slug = 'rls-test-muse';
 select pg_temp.expect((select status = 'partially_paid' and balance_due = 14633.33 from public.invoices where id = '00000000-0000-0000-0000-0000000000d1'), 'partial payment updates status and balance');
 
 do $$ begin
   insert into public.invoice_items (organization_id, invoice_id, description, unit_price)
-  select id, '00000000-0000-0000-0000-0000000000d1', 'Sneaky', 1 from public.organizations where slug = 'muse';
+  select id, '00000000-0000-0000-0000-0000000000d1', 'Sneaky', 1 from public.organizations where slug = 'rls-test-muse';
   raise exception 'FAILED: items on issued invoice should be refused';
 exception when object_not_in_prerequisite_state then raise notice 'ok - issued invoice line items are locked';
 end $$;
 
 do $$ begin
   insert into public.payments (organization_id, invoice_id, client_id, amount, currency)
-  select id, '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 999999, 'EGP' from public.organizations where slug = 'muse';
+  select id, '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 999999, 'EGP' from public.organizations where slug = 'rls-test-muse';
   raise exception 'FAILED: overpayment should be refused';
 exception when invalid_parameter_value then raise notice 'ok - overpayment refused';
 end $$;
@@ -178,7 +183,7 @@ select pg_temp.expect((select status = 'sent' and amount_paid = 0 from public.in
 -- External client sees nothing internal yet ------------------------------------
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
 insert into public.organization_members (organization_id, user_id, role, client_id)
-select id, '00000000-0000-0000-0000-0000000000a5', 'client', '00000000-0000-0000-0000-0000000000c1' from public.organizations where slug = 'muse';
+select id, '00000000-0000-0000-0000-0000000000a5', 'client', '00000000-0000-0000-0000-0000000000c1' from public.organizations where slug = 'rls-test-muse';
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a5');
 select pg_temp.expect((select count(*) from public.clients) = 0 and (select count(*) from public.tasks) = 0 and (select count(*) from public.activities) = 0,
   'client role cannot read internal operations data');
