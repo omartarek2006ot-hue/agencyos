@@ -31,3 +31,39 @@ export const projectQuickSchema = z
   .refine((v) => v.type !== "other" || !!v.customType, { message: "Describe the service", path: ["customType"] });
 
 export type ProjectQuickInput = z.input<typeof projectQuickSchema>;
+
+/** Full create/edit form: the quick fields plus the assigned team. */
+export const projectSchema = projectQuickSchema.and(
+  z.object({ memberIds: z.array(z.uuid()).max(50, "Up to 50 people per project") }),
+);
+export type ProjectInput = z.input<typeof projectSchema>;
+
+export const PROJECT_SORTS = ["name", "status", "priority", "start_date", "end_date", "created_at"] as const;
+
+export const milestoneSchema = z.object({
+  title: z.string().trim().min(1, "Title is required").max(160),
+  dueDate: optionalDate,
+  description: optionalText(2000),
+});
+export type MilestoneInput = z.input<typeof milestoneSchema>;
+
+export const DELIVERABLE_STATUSES = ["not_started", "in_progress", "in_review", "approved", "delivered"] as const;
+
+export const deliverableSchema = z.object({
+  title: z.string().trim().min(1, "Title is required").max(160),
+  quantity: z
+    .string()
+    .trim()
+    .regex(/^\d{1,5}$/, "Enter a whole number")
+    .refine((v) => Number(v) >= 1 && Number(v) <= 10000, "Between 1 and 10,000"),
+  dueDate: optionalDate,
+  status: z.enum(DELIVERABLE_STATUSES),
+  assigneeId: optionalUuid,
+  description: optionalText(2000),
+});
+export type DeliverableInput = z.input<typeof deliverableSchema>;
+
+export function projectTypeLabel(type: string, custom?: string | null) {
+  if (type === "other") return custom || "Other";
+  return type.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}

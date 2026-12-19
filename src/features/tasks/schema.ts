@@ -22,3 +22,19 @@ export const taskQuickSchema = z.object({
 });
 
 export type TaskQuickInput = z.input<typeof taskQuickSchema>;
+
+/** Full create/edit form. */
+export const taskSchema = taskQuickSchema
+  .extend({ startDate: optionalDate })
+  .refine((v) => !v.startDate || !v.dueDate || v.dueDate >= v.startDate, {
+    message: "Due date must be on or after the start date",
+    path: ["dueDate"],
+  });
+export type TaskInput = z.input<typeof taskSchema>;
+
+export const TASK_SORTS = ["title", "status", "priority", "due_date", "created_at", "updated_at"] as const;
+export const DUE_FILTERS = ["overdue", "today", "week", "none"] as const;
+
+export function taskStatusLabel(s: string) {
+  return s === "todo" ? "To Do" : s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}

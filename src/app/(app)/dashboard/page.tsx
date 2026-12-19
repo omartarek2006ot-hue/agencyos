@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { differenceInCalendarDays, format, formatDistanceToNowStrict, parseISO } from "date-fns";
+import { differenceInCalendarDays, format, parseISO } from "date-fns";
 import {
   Users, FolderKanban, CheckCircle2, ListTodo, AlarmClock, Wallet, Receipt, CalendarClock,
-  Activity, CalendarDays, UsersRound, Flag,
+  CalendarDays, UsersRound, Flag,
 } from "lucide-react";
 import { requireContext } from "@/lib/auth/context";
 import { resolveDateRange } from "@/lib/date-range";
@@ -16,7 +16,8 @@ import { PriorityBadge, ProjectStatusBadge, TaskStatusBadge } from "@/components
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/ui/misc";
-import { getDashboard, getQuickCreateOptions, type ActivityItem } from "@/features/dashboard/queries";
+import { getDashboard, getQuickCreateOptions } from "@/features/dashboard/queries";
+import { ActivityFeed } from "@/components/shared/activity-feed";
 import { DateRangeFilter } from "@/features/dashboard/date-range-filter";
 import { QuickActions } from "@/features/dashboard/quick-actions";
 import { RevenueChart } from "@/features/dashboard/revenue-chart";
@@ -187,23 +188,7 @@ export default async function DashboardPage({
             </div>
           </CardHeader>
           <CardContent>
-            {activity.length === 0 ? (
-              <EmptyState icon={Activity} compact title="No activity yet" description="Changes to clients, projects, tasks and events show up here." />
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {activity.map((a) => (
-                  <li key={a.id} className="flex gap-2.5">
-                    <Avatar name={a.actor?.full_name || "System"} src={a.actor?.avatar_url} size={24} className="mt-0.5" />
-                    <div className="min-w-0 text-[13px] leading-snug">
-                      <p className="text-foreground/90">
-                        <span className="font-medium">{a.actor?.full_name || "System"}</span> {describeActivity(a)}
-                      </p>
-                      <p className="mt-0.5 text-xs text-subtle">{formatDistanceToNowStrict(parseISO(a.created_at), { addSuffix: true })}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ActivityFeed items={activity} />
           </CardContent>
         </Card>
       </div>
@@ -264,15 +249,3 @@ export default async function DashboardPage({
   );
 }
 
-function describeActivity(a: ActivityItem) {
-  const label = a.entity_label ? <span className="font-medium">“{a.entity_label}”</span> : null;
-  const type = a.entity_type;
-  switch (a.verb) {
-    case "created": return <>created {type} {label}</>;
-    case "deleted": return <>deleted {type} {label}</>;
-    case "completed": return <>completed {type} {label}</>;
-    case "status_changed":
-      return <>moved {type} {label} to <span className="text-gold">{humanize(a.metadata?.to ?? "")}</span></>;
-    default: return <>updated {type} {label}</>;
-  }
-}

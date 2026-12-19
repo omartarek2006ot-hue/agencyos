@@ -65,6 +65,29 @@ const suspendedId = await ensureUser("suspended@demo.muse.test", "Suspended Pers
 await admin.from("organization_members").upsert({ organization_id: org.id, user_id: suspendedId, role: "designer", status: "suspended" }, { onConflict: "organization_id,user_id" });
 await ensureUser("nobody@demo.muse.test", "No Org Yet");
 
+// Detail pages and alternate views (not in navigation): resolved from the seeded data.
+const one = async (q) => (await q.limit(1).single()).data;
+const aProject = await one(admin.from("projects").select("id").eq("organization_id", org.id).eq("kind", "campaign"));
+const aTask = await one(admin.from("tasks").select("id").eq("organization_id", org.id));
+const aMember = await one(admin.from("organization_members").select("user_id").eq("organization_id", org.id).eq("role", "designer").eq("status", "active"));
+export const DETAIL_ROUTES = {
+  [`/clients/${aClient.id}`]: "clients.read",
+  [`/clients/${aClient.id}?tab=projects`]: "clients.read",
+  [`/clients/${aClient.id}?tab=files`]: "clients.read",
+  [`/projects/${aProject.id}`]: "projects.read",
+  [`/projects/${aProject.id}?tab=tasks`]: "projects.read",
+  [`/projects/${aProject.id}?tab=deliverables`]: "projects.read",
+  [`/projects/${aProject.id}?tab=discussion`]: "projects.read",
+  [`/tasks/${aTask.id}`]: "tasks.read",
+  "/tasks?view=board": "tasks.read",
+  "/tasks?view=calendar": "tasks.read",
+  [`/team/${aMember.user_id}`]: "team.read",
+  "/calendar?view=week": "calendar.read",
+  "/calendar?view=day": "calendar.read",
+};
+const ALL_ROUTES = { ...ROUTES, ...DETAIL_ROUTES };
+const pathOf = (route) => route.split("?")[0];
+
 const { data: matrix } = await admin.from("role_permissions").select("role, permission");
 const perms = (role) => new Set(matrix.filter((m) => m.role === role).map((m) => m.permission));
 
@@ -109,13 +132,13 @@ async function overflow(page) {
 for (const [who, role] of ROLES) {
   const { ctx, page, log } = await newSession(who);
   const granted = perms(role);
-  for (const [route, perm] of Object.entries(ROUTES)) {
+  for (const [route, perm] of Object.entries(ALL_ROUTES)) {
     log.length = 0;
     const res = await page.goto(`${BASE}${route}`, { waitUntil: "networkidle" });
     const final = new URL(page.url()).pathname;
     const expectAllowed = perm === null || granted.has(perm);
     checks++;
-    if (expectAllowed && final !== route) problems.push(`[${role}] ${route}: expected access, landed on ${final}`);
+    if (expectAllowed && final !== pathOf(route)) problems.push(`[${role}] ${route}: expected access, landed on ${final}`);
     if (!expectAllowed && final !== "/forbidden") problems.push(`[${role}] ${route}: expected /forbidden, got ${final} (HTTP ${res?.status()})`);
     if (expectAllowed) {
       const nav = await page.getByRole("navigation", { name: "Main" }).innerText().catch(() => "");
@@ -124,7 +147,7 @@ for (const [who, role] of ROLES) {
       if (h1 !== 1) problems.push(`[${role}] ${route}: expected exactly one <h1>, found ${h1}`);
       const ox = await overflow(page);
       if (ox > 1) problems.push(`[${role}] ${route}: horizontal overflow ${ox}px at desktop`);
-      if (SHOTS && who === "owner") await page.screenshot({ path: `${SHOTS}/desktop${route.replaceAll("/", "_")}.png`, fullPage: true });
+      if (SHOTS && who === "owner") await page.screenshot({ path: `${SHOTS}/desktop${route.replace(/[^\w]+/g, "_")}.png`, fullPage: true });
     }
     for (const l of log) problems.push(`[${role}] ${route}: ${l}`);
   }
@@ -152,15 +175,15 @@ for (const [who, role] of ROLES) {
 // ---- Responsive pass (owner) -----------------------------------------------
 for (const [label, viewport] of [["tablet", { width: 820, height: 1180 }], ["mobile", { width: 390, height: 844 }]]) {
   const { ctx, page, log } = await newSession("owner", viewport);
-  for (const route of Object.keys(ROUTES)) {
+  for (const route of Object.keys(ALL_ROUTES)) {
     log.length = 0;
     await page.goto(`${BASE}${route}`, { waitUntil: "networkidle" });
     checks++;
     const ox = await overflow(page);
     if (ox > 1) problems.push(`[${label}] ${route}: horizontal overflow ${ox}px`);
     for (const l of log) problems.push(`[${label}] ${route}: ${l}`);
-    if (SHOTS && ["/dashboard", "/settings/users", "/settings/audit", "/settings/profile", "/settings/general"].includes(route)) {
-      await page.screenshot({ path: `${SHOTS}/${label}${route.replaceAll("/", "_")}.png`, fullPage: true });
+    if (SHOTS && (["/dashboard", "/settings/users", "/clients", "/projects", "/tasks", "/team", "/calendar"].includes(route) || route in DETAIL_ROUTES)) {
+      await page.screenshot({ path: `${SHOTS}/${label}${route.replace(/[^\w]+/g, "_")}.png`, fullPage: true });
     }
   }
   await ctx.close();
@@ -189,7 +212,7 @@ for (const [who, expectPath, text] of [
 {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  for (const route of [...Object.keys(ROUTES), "/portal", "/onboarding", "/reset-password"]) {
+  for (const route of [...Object.keys(ALL_ROUTES), "/portal", "/onboarding", "/reset-password"]) {
     await page.goto(`${BASE}${route}`, { waitUntil: "domcontentloaded" });
     checks++;
     if (new URL(page.url()).pathname !== "/login") problems.push(`[anon] ${route} did not redirect to /login`);

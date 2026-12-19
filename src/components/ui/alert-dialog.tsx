@@ -4,6 +4,7 @@ import * as React from "react";
 import { AlertDialog as P } from "radix-ui";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { ActionError } from "@/lib/call-action";
 import { Button } from "./button";
 
 /** Confirmation dialog for destructive or irreversible actions. */
@@ -55,8 +56,14 @@ export function ConfirmDialog({
                   await onConfirm();
                   setOpen(false);
                 } catch (err) {
-                  console.error(err);
-                  toast.error("Something went wrong. Please try again.");
+                  if (err instanceof ActionError) {
+                    // A deliberate refusal: show why, and close (retrying will not help).
+                    toast.error(err.message);
+                    setOpen(false);
+                  } else {
+                    console.error(err);
+                    toast.error("Something went wrong. Please try again.");
+                  }
                 } finally {
                   setPending(false);
                 }

@@ -18,3 +18,14 @@ export async function callAction<T>(fn: () => Promise<ActionResult<T>>): Promise
     return { ok: false, error: "Could not reach the server. Check your connection and try again." };
   }
 }
+
+/**
+ * A refusal with a user-facing message (e.g. "This client has 2 projects…").
+ * Throw it from a ConfirmDialog handler to show the message as-is.
+ */
+export class ActionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ActionError";
+  }
+}

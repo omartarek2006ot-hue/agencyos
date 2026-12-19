@@ -114,7 +114,9 @@ select pg_temp.expect_error(
 select pg_temp.as_admin();
 delete from public.role_permissions where role = 'operations_manager' and permission = 'users.manage';
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b3');
-update public.organization_members set role = 'creative_director' where user_id = auth.uid();
+-- (Members may update their own row for availability since 0006; the role guard rejects the rest.)
+select pg_temp.expect_error($$update public.organization_members set role = 'creative_director' where user_id = auth.uid()$$,
+  '42501', 'QA-2 changing your own role is rejected');
 select pg_temp.as_admin();
 select pg_temp.expect((select role = 'designer' from public.organization_members where user_id = '00000000-0000-0000-0000-0000000000b3'),
   'QA-2 a member cannot change their own role');

@@ -2,8 +2,8 @@
  * =============================================================================
  *  AgencyOS — DEMO DATA SEED SCRIPT
  *  Creates a clearly-labelled demo dataset for the MUSE organization:
- *  demo users (one per role), clients, projects, tasks, calendar events,
- *  invoices and payments. Every demo user's email ends in @demo.muse.test.
+ *  demo users (one per role), clients, projects (team, milestones,
+ *  deliverables, discussion), tasks, calendar events, invoices and payments. Every demo user's email ends in @demo.muse.test.
  *
  *  This is demonstration data ONLY. Do not run against a production project
  *  that holds real data.
@@ -15,6 +15,7 @@
 import { config } from "dotenv";
 import { createClient } from "@supabase/supabase-js";
 import { addDays, format, subDays, subMonths } from "date-fns";
+import { zonedToUtc } from "../src/lib/tz";
 
 config({ path: ".env.local" });
 
@@ -87,7 +88,10 @@ async function main() {
 
   const clients = must(
     await admin.from("clients").insert([
-      { organization_id: orgId, name: "Nile Cosmetics", industry: "Beauty", primary_contact_name: "Mariam Gad", email: "mariam@nilecosmetics.example", phone: "+20 100 000 0001", status: "active", account_manager_id: ids.am, services: ["Social media", "Photography"], start_date: d(subMonths(today, 10)), website: "https://nilecosmetics.example" },
+      { organization_id: orgId, name: "Nile Cosmetics", industry: "Beauty", primary_contact_name: "Mariam Gad", email: "mariam@nilecosmetics.example", phone: "+20 100 000 0001", status: "active", account_manager_id: ids.am, services: ["Social media", "Photography"], start_date: d(subMonths(today, 10)), website: "https://nilecosmetics.example",
+        address: "12 Demo Street, Zamalek\nCairo, Egypt", social_accounts: { instagram: "https://instagram.com/nilecosmetics.example", tiktok: "https://tiktok.com/@nilecosmetics.example" },
+        contract_type: "retainer", contract_value: "540000.00", contract_currency: "EGP", contract_start_date: d(subMonths(today, 10)), contract_end_date: d(addDays(today, 45)),
+        notes: "DEMO DATA. Prefers approvals over WhatsApp before 2pm. Quarterly business review in January." },
       { organization_id: orgId, name: "Cairo Roastery", industry: "Food & Beverage", primary_contact_name: "Tarek Nabil", email: "tarek@cairoroastery.example", status: "active", account_manager_id: ids.am, services: ["Branding", "Digital advertising"], start_date: d(subMonths(today, 6)) },
       { organization_id: orgId, name: "Sahel Living", industry: "Real Estate", primary_contact_name: "Dina Farouk", email: "dina@sahelliving.example", status: "active", account_manager_id: ids.ops, services: ["Videography", "Marketing strategy"], start_date: d(subMonths(today, 3)) },
       { organization_id: orgId, name: "Atelier Noor", industry: "Fashion", primary_contact_name: "Noor Said", status: "onboarding", account_manager_id: ids.am, services: ["Branding"], start_date: d(subDays(today, 10)) },
@@ -114,7 +118,7 @@ async function main() {
     organization_id: orgId, project_id: P[project], title, assignee_id: ids[assignee], status, priority,
     due_date: d(addDays(today, due)), estimated_hours: hours, created_by: ids.ops,
   });
-  must(
+  const taskRows = must(
     await admin.from("tasks").insert([
       t("Finalize campaign moodboard", "Summer Glow Launch", "cd", "completed", "high", -12, "6"),
       t("Influencer shortlist & outreach", "Summer Glow Launch", "am", "in_progress", "high", 2, "8"),
@@ -129,21 +133,66 @@ async function main() {
       t("Storyboard sign-off", "North Coast Villas Film", "ops", "in_review", "high", -1, "2"),
       t("Media plan & audience research", "Ramadan Performance Ads", "am", "todo", "medium", 20, "6"),
       t("Kick-off workshop deck", "Identity & Lookbook", "cd", "todo", "low", 5, "4"),
-    ], { defaultToNull: false }).select("id"),
+    ], { defaultToNull: false }).select("id, title"),
     "tasks",
-  );
+  ) as { id: string; title: string }[];
+  const T = Object.fromEntries(taskRows.map((x) => [x.title, x.id]));
+  await admin.from("tasks").update({ description: "Two cuts for Instagram Reels and TikTok. Use the approved moodboard palette; captions burned in (AR + EN)." }).eq("id", T["Edit teaser reel 15s / 30s"]);
 
-  const at = (days: number, hour: number) => { const x = addDays(today, days); x.setHours(hour, 0, 0, 0); return x.toISOString(); };
-  must(
+  // Project teams, milestones, deliverables and discussion.
+  const team: [string, string[]][] = [
+    ["Summer Glow Launch", ["am", "cd", "designer", "photo"]],
+    ["Brand Refresh", ["cd", "designer"]],
+    ["North Coast Villas Film", ["ops", "photo"]],
+    ["Ramadan Performance Ads", ["am"]],
+    ["Identity & Lookbook", ["cd", "designer"]],
+    ["Product Photography — Q4 Range", ["cd", "photo"]],
+  ];
+  must(await admin.from("project_members").insert(team.flatMap(([proj, people]) =>
+    people.map((k) => ({ organization_id: orgId, project_id: P[proj], user_id: ids[k] })))).select("project_id"), "project members");
+  must(await admin.from("project_milestones").insert([
+    { organization_id: orgId, project_id: P["Summer Glow Launch"], title: "Creative concept approved", due_date: d(subDays(today, 10)), completed_at: subDays(today, 11).toISOString(), position: 1, created_by: ids.am },
+    { organization_id: orgId, project_id: P["Summer Glow Launch"], title: "Influencer contracts signed", due_date: d(addDays(today, 3)), position: 2, created_by: ids.am },
+    { organization_id: orgId, project_id: P["Summer Glow Launch"], title: "Campaign live", due_date: d(addDays(today, 9)), position: 3, created_by: ids.am },
+    { organization_id: orgId, project_id: P["Brand Refresh"], title: "Logo direction chosen", due_date: d(addDays(today, 6)), position: 1, created_by: ids.cd },
+    { organization_id: orgId, project_id: P["Brand Refresh"], title: "Guidelines delivered", due_date: d(addDays(today, 25)), position: 2, created_by: ids.cd },
+  ]).select("id"), "milestones");
+  must(await admin.from("project_deliverables").insert([
+    { organization_id: orgId, project_id: P["Summer Glow Launch"], title: "Launch carousel", quantity: 5, due_date: d(addDays(today, 1)), status: "in_review", assignee_id: ids.designer, created_by: ids.am },
+    { organization_id: orgId, project_id: P["Summer Glow Launch"], title: "Teaser reels (15s + 30s)", quantity: 2, due_date: d(today), status: "in_progress", assignee_id: ids.photo, created_by: ids.am },
+    { organization_id: orgId, project_id: P["Summer Glow Launch"], title: "Influencer brief", quantity: 1, due_date: d(subDays(today, 4)), status: "delivered", assignee_id: ids.am, created_by: ids.am },
+    { organization_id: orgId, project_id: P["Brand Refresh"], title: "Logo suite", quantity: 1, due_date: d(addDays(today, 6)), status: "in_progress", assignee_id: ids.designer, created_by: ids.cd },
+    { organization_id: orgId, project_id: P["Brand Refresh"], title: "Packaging mockups", quantity: 3, due_date: d(addDays(today, 14)), status: "not_started", assignee_id: ids.designer, created_by: ids.cd },
+  ]).select("id"), "deliverables");
+  must(await admin.from("comments").insert([
+    { organization_id: orgId, project_id: P["Summer Glow Launch"], author_id: ids.am, body: "Client confirmed the launch date. Influencer posts go out in two waves." },
+    { organization_id: orgId, project_id: P["Summer Glow Launch"], author_id: ids.cd, body: "Carousel frames 3 and 5 need the new product shots — Salma, can you share selects by tomorrow?" },
+    { organization_id: orgId, task_id: T["Edit teaser reel 15s / 30s"], author_id: ids.photo, body: "First cut uploaded to the shared drive. Music licence pending." },
+  ]).select("id"), "comments");
+
+  // Availability (the dashboard and team directory use it).
+  await admin.from("organization_members").update({ availability: "busy", availability_note: "On location for the North Coast shoot", available_from: d(addDays(today, 4)) })
+    .eq("organization_id", orgId).eq("user_id", ids.photo);
+
+  // Wall-clock times in the organization's time zone (Cairo), whatever zone this script runs in.
+  const at = (days: number, hour: number) => zonedToUtc(d(addDays(today, days)), `${String(hour).padStart(2, "0")}:00`, "Africa/Cairo").toISOString();
+  const events = must(
     await admin.from("calendar_events").insert([
-      { organization_id: orgId, title: "Weekly status — Nile Cosmetics", type: "meeting", starts_at: at(1, 11), ends_at: at(1, 12), client_id: C["Nile Cosmetics"], location: "Google Meet" },
-      { organization_id: orgId, title: "Brand Refresh review", type: "client_approval", starts_at: at(4, 14), ends_at: at(4, 15), client_id: C["Cairo Roastery"], project_id: P["Brand Refresh"], location: "MUSE studio" },
-      { organization_id: orgId, title: "Drone shoot — North Coast", type: "video_production", starts_at: at(3, 7), ends_at: at(3, 15), client_id: C["Sahel Living"], project_id: P["North Coast Villas Film"], location: "Hacienda Bay" },
-      { organization_id: orgId, title: "Atelier Noor kick-off", type: "meeting", starts_at: at(5, 10), ends_at: at(5, 12), client_id: C["Atelier Noor"] },
-      { organization_id: orgId, title: "Summer Glow go-live", type: "campaign_launch", starts_at: at(9, 9), all_day: true, client_id: C["Nile Cosmetics"], project_id: P["Summer Glow Launch"] },
-    ], { defaultToNull: false }).select("id"),
+      { organization_id: orgId, title: "Weekly status — Nile Cosmetics", type: "meeting", starts_at: at(1, 13), ends_at: at(1, 14), client_id: C["Nile Cosmetics"], location: "Google Meet" },
+      { organization_id: orgId, title: "Brand Refresh review", type: "client_approval", starts_at: at(4, 16), ends_at: at(4, 17), client_id: C["Cairo Roastery"], project_id: P["Brand Refresh"], location: "MUSE studio" },
+      { organization_id: orgId, title: "Drone shoot — North Coast", type: "video_production", starts_at: at(3, 9), ends_at: at(3, 17), client_id: C["Sahel Living"], project_id: P["North Coast Villas Film"], location: "Hacienda Bay" },
+      { organization_id: orgId, title: "Atelier Noor kick-off", type: "meeting", starts_at: at(5, 12), ends_at: at(5, 14), client_id: C["Atelier Noor"] },
+      { organization_id: orgId, title: "Teaser reels go live", type: "content_publishing", starts_at: at(2, 18), client_id: C["Nile Cosmetics"], project_id: P["Summer Glow Launch"] },
+      { organization_id: orgId, title: "Summer Glow go-live", type: "campaign_launch", starts_at: at(9, 0), all_day: true, client_id: C["Nile Cosmetics"], project_id: P["Summer Glow Launch"] },
+    ], { defaultToNull: false }).select("id, title"),
     "events",
-  );
+  ) as { id: string; title: string }[];
+  const E = Object.fromEntries(events.map((x) => [x.title, x.id]));
+  must(await admin.from("calendar_event_attendees").insert([
+    ...["am", "cd"].map((k) => ({ organization_id: orgId, event_id: E["Weekly status — Nile Cosmetics"], user_id: ids[k] })),
+    ...["cd", "designer"].map((k) => ({ organization_id: orgId, event_id: E["Brand Refresh review"], user_id: ids[k] })),
+    ...["ops", "photo"].map((k) => ({ organization_id: orgId, event_id: E["Drone shoot — North Coast"], user_id: ids[k] })),
+  ]).select("event_id"), "attendees");
 
   // Invoices: items are added while draft, then the invoice is issued; payments
   // are recorded afterwards. Totals are computed by the database.

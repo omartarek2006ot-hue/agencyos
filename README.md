@@ -4,7 +4,7 @@
 
 AgencyOS is an agency management system: clients, projects and campaigns, tasks, team, creative production, approvals, billing and campaign financial intelligence in one place. The first deployment is for **MUSE — Creating Influence**. The architecture is multi-tenant, so more organizations can be added later without a rebuild.
 
-> **Build status: Phase 1 (Foundation) complete.** Modules for later phases appear in the navigation with a clear "Scheduled · Phase N" page. None of them pretend to work. See [Roadmap](#roadmap).
+> **Build status: Phase 2 (Operations) complete.** Modules for later phases appear in the navigation with a clear "Scheduled · Phase N" page. None of them pretend to work. See [Roadmap](#roadmap).
 
 ## Stack
 
@@ -13,9 +13,9 @@ AgencyOS is an agency management system: clients, projects and campaigns, tasks,
 | App | Next.js 16 (App Router), React 19, TypeScript |
 | UI | Tailwind CSS v4, shadcn/ui-pattern components on Radix primitives, Lucide icons, Recharts |
 | Forms | React Hook Form and Zod. The same schemas validate on the client and again in server actions. |
-| Backend | Supabase: PostgreSQL, Auth, Row Level Security (Storage is used from Phase 4) |
+| Backend | Supabase: PostgreSQL, Auth, Row Level Security, Storage (client logos, profile images, file attachments) |
 | Money | PostgreSQL `NUMERIC` and `decimal.js`. JavaScript floats are never used for money arithmetic. |
-| Tests | Vitest (unit), SQL test suite (RLS and integrity), Playwright (end-to-end smoke) |
+| Tests | Vitest (unit), SQL test suite (RLS, integrity, Storage policies), Playwright (end-to-end flows and a route × role crawler) |
 
 ## Quick start
 
@@ -39,6 +39,7 @@ cp .env.example .env.local
    npx supabase db push
    ```
 3. Copy the Project URL, the anon key and the service role key (Project Settings → API) into `.env.local`.
+   The Phase 2 migration creates the two Storage buckets and their policies (see [File storage](#file-storage)); no manual bucket setup is needed.
 4. Under Authentication → URL Configuration, set the Site URL to your app URL and add `<app-url>/auth/callback` to the redirect URLs.
 
 **Option B: local Supabase (Docker)**
@@ -57,7 +58,7 @@ Open http://localhost:3000.
 - **Real setup:** set `ALLOW_PUBLIC_SIGNUP=true`, sign up, and create the MUSE organization on the onboarding screen. You become its owner. Then set `ALLOW_PUBLIC_SIGNUP=false` and add everyone else from **Settings → Users & Permissions**. Only the first organization can be self-created; see [Multi-tenancy](#multi-tenancy).
 - **After bootstrap, also turn off sign-ups in Supabase** (Dashboard → Authentication → Sign In / Providers → *Allow new users to sign up*). `ALLOW_PUBLIC_SIGNUP` only hides the `/signup` page; the Supabase Auth API accepts sign-ups directly unless they are disabled there. Accounts created that way get no organization and see "Waiting for access", but there is no reason to allow them.
 - **Password reset:** add `<NEXT_PUBLIC_APP_URL>/auth/callback` to Authentication → URL Configuration → Redirect URLs, and configure SMTP for production. Users reset passwords from **Forgot your password?** on the login page, and change them under **My profile** (the current password is required).
-- **Demo data:** set `DEMO_USER_PASSWORD` and run `npm run seed:demo`. This creates MUSE with one demo user per role (`owner@demo.muse.test`, `ops@`, `am@`, `cd@`, `designer@`, `photo@`, `finance@`) plus sample clients, projects, tasks, events, invoices and payments. **Use it on development projects only.**
+- **Demo data:** set `DEMO_USER_PASSWORD` and run `npm run seed:demo`. This creates MUSE with one demo user per role (`owner@demo.muse.test`, `ops@`, `am@`, `cd@`, `designer@`, `photo@`, `finance@`) plus sample clients (with contract and social details), projects and campaigns with teams, milestones, deliverables and discussion, tasks, calendar events with attendees, availability, invoices and payments. **Use it on development projects only.**
 
 If the Supabase variables are missing, the app shows a `/setup` page explaining what to configure.
 
@@ -86,7 +87,8 @@ The service role key is imported only in `src/lib/supabase/admin.ts`, which is m
 | `npm test` | Vitest unit tests (money, date ranges, permissions, navigation filtering) |
 | `npm run test:db` | RLS, integrity and security-regression tests (`supabase/tests/*.test.sql`). Needs `DATABASE_URL` pointing at a migrated database, e.g. `postgresql://postgres:postgres@127.0.0.1:54322/postgres` for the local CLI stack. Runs in a transaction and rolls back. |
 | `npm run test:e2e` | Playwright smoke test against a running, freshly demo-seeded app (`BASE_URL`, `DEMO_USER_PASSWORD`). It creates and removes records, so re-seed before running it again. |
-| `node tests/e2e/crawl.mjs` | Opens every route as every role, plus suspended, portal and no-organization users. It checks access against the database permission matrix, the navigation, layout overflow at desktop, tablet and mobile widths, console errors and open redirects. Needs `SUPABASE_SERVICE_ROLE_KEY` to create its fixture users. |
+| `npm run test:e2e:ops` | Phase 2 flows: client CRUD, logo upload, files (upload, signed download, delete), projects with milestones, deliverables and discussion, task list/board/calendar (including keyboard drag), team profiles and availability, calendar events, and per-role restrictions. Needs Storage. Re-seed first. |
+| `node tests/e2e/crawl.mjs` | Opens every route (and client, project, task and team detail pages and alternate views) as every role, plus suspended, portal and no-organization users. It checks access against the database permission matrix, the navigation, layout overflow at desktop, tablet and mobile widths, console errors and open redirects. Needs `SUPABASE_SERVICE_ROLE_KEY` to create its fixture users. |
 | `npm run seed:demo` | Demo data (see above) |
 
 ## Security model
@@ -102,6 +104,8 @@ The service role key is imported only in `src/lib/supabase/admin.ts`, which is m
   - Cross-tenant references are rejected by `enforce_same_org` triggers.
   - Profile emails mirror `auth.users` and can't be edited directly.
   - Internal functions such as `recalculate_invoice` are not callable through the API.
+- **Team self-service:** members may change only their own availability (status, note, return date); job details and capacity need `team.manage`, and roles or access need `users.manage`. Profile images must be files uploaded to the organization's own folder; arbitrary image URLs are rejected.
+- **Comments:** anyone who can read a project or task can discuss it. Comments are posted as yourself only, only the author can edit (the thread can't be changed), and authors or people with the module's delete permission can remove them.
 - **Activity feed is permission-filtered:** each activity carries the permission needed to see it, so a designer never sees invoice or payment events.
 - **Time zones:** dashboard ranges, "today", overdue checks and all displayed times use the organization's time zone (default `Africa/Cairo`).
 - **HTTP hardening:** `next.config.ts` sends `X-Frame-Options: DENY`, `frame-ancestors 'none'`, HSTS, `nosniff`, a strict referrer policy and a permissions policy. Post-login redirects accept same-site paths only.
@@ -114,6 +118,25 @@ The service role key is imported only in `src/lib/supabase/admin.ts`, which is m
   - Exchange rates are frozen on each document.
   - Dashboard money figures travel as strings to preserve `NUMERIC` precision.
 - **Agency billing vs campaign money:** Invoices and payments are MUSE's own revenue. They are kept separate from campaign advertising revenue and spend, which arrive in Phase 3.
+
+## File storage
+
+Two Supabase Storage buckets are created by migration `0006`:
+
+| Bucket | Visibility | Contents | Who can write |
+|---|---|---|---|
+| `attachments` | **private** (25 MB per file) | Files on clients, projects and tasks, stored as `{org}/{clients\|projects\|tasks}/{record}/…` | Users with the module's `write` permission. Reading needs the module's `read` permission. Downloads use 60-second signed URLs. |
+| `brand-assets` | **public read** (2 MB, PNG/JPEG/WebP/GIF) | Client logos `{org}/logos/{client}/…` and profile images `{org}/avatars/{user}/…` | Logos: `clients.write`. Profile images: the person themselves, or `team.manage`. |
+
+Logos and profile images are public because `<img>` tags can't send auth headers. File names are random UUIDs, so they can't be guessed, but don't upload anything confidential as a logo or avatar. Attachment rows are immutable, their paths are checked against their record, and deleting a client, project or task also removes its files from Storage.
+
+## Modules (Phase 2)
+
+- **Clients (CRM):** searchable, filterable, sortable list. Each client has a profile with tabs: overview (contact, address, website, social accounts, account manager, services, contract, internal notes), projects, campaigns, financials (`invoices.read`: invoiced, collected, outstanding and overdue in the base currency, plus project budgets), files and activity history. Clients with projects or invoices can be archived but not deleted.
+- **Projects & Campaigns:** every service type in the spec (social media campaigns, branding, photography, videography, digital advertising, marketing strategy, graphic design, custom). Status, priority, dates, budget (exact decimal), lead and assigned team, milestones, deliverables with their own status, tasks, files, discussion, financials and activity.
+- **Tasks:** list (search, filters, sorting, paging), Kanban board (drag with mouse, touch or keyboard: arrow keys move one column), and month calendar by deadline. Each task has a detail page with comments and attachments.
+- **Team:** directory with department, role, availability and employment filters; open tasks, overdue tasks and a 7-day workload against weekly capacity. Profiles show contact details, active projects and assigned tasks.
+- **Calendar:** month, week and day views of meetings, shoots, video production, launches, publishing, client approvals and other events, plus task deadlines, project deadlines and campaign launch dates. Events can link to a client or project and have attendees. All times are entered and shown in the organization's time zone.
 
 ## Multi-tenancy
 
@@ -155,9 +178,9 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Phase | Scope | Status |
 |---|---|---|
 | 1. Foundation | Setup, schema, auth, RBAC and RLS, design system, sidebar, dashboard, Users & Permissions, General settings, Audit logs | ✅ Done |
-| 2. Operations | Clients (CRM), Projects & Campaigns, Tasks (list, Kanban, calendar), Team, Calendar | Next |
-| 3. Financial Intelligence | Financial tables, revenue and expense entry, budgets, calculation engine, client and campaign dashboards, invoices UI, reports (PDF/Excel) | Planned |
-| 4. Creative Studio | Content planner, production, media library (Storage), approvals, client portal | Planned |
+| 2. Operations | Clients (CRM), Projects & Campaigns, Tasks (list, Kanban, calendar), Team, Calendar, file storage | ✅ Done |
+| 3. Financial Intelligence | Financial tables, revenue and expense entry, budgets, calculation engine, client and campaign dashboards, invoices UI, reports (PDF/Excel) | Next |
+| 4. Creative Studio | Content planner, production, media library, approvals, client portal | Planned |
 | 5. Automations | Meta, Google Ads and TikTok integrations, sync, attribution, alerts, forecasting | Planned |
 | 6. AI | Assistant grounded in authorized AgencyOS data | Planned |
 

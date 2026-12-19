@@ -32,6 +32,18 @@ Mutations: client form (RHF + Zod) → server action → requirePermission() →
 
 Every organization-owned table has `organization_id uuid not null`, UUID primary keys, foreign keys, indexes on the common filters, and `created_at`/`updated_at`.
 
+### Added in Phase 2 (operations, migration 0006)
+
+| Area | Tables and functions |
+|---|---|
+| Team | `organization_members.availability` (available, busy, on leave, unavailable), `availability_note`, `available_from`; self-service policy `members_update_self` plus the `guard_member_self_update` trigger; `set_member_avatar()` and the `guard_profile_avatar` trigger |
+| Project plan | `project_milestones`, `project_deliverables` (status, quantity, assignee; `delivered_at` stamped by trigger) |
+| Collaboration | `comments` (exactly one of project or task; author-only edits of the body), `attachments` (exactly one of client, project or task; immutable; path checked against the record) |
+| Storage | buckets `attachments` (private) and `brand-assets` (public read); policies on `storage.objects` reuse `has_permission` via the path's organization segment |
+| Reporting | `client_financial_summary(client)`, `project_financial_summary(project)` (SECURITY INVOKER; money as text) |
+
+Comment and attachment activity is gated by the permission of the record it belongs to (`tasks.read`, `projects.read` or `clients.read`), and task-level activity carries the task's project and client so it shows in their feeds.
+
 ### Planned for Phase 3 (financial intelligence)
 `financial_profiles`, `campaign_budgets` (expected values per category), `financial_revenues` (source, attribution status, verification status, refunds), `financial_expenses` (category, payment status, receipt in Storage), `currency_rates`, `financial_forecasts`, `financial_adjustments` (corrections are appended, never overwritten), `financial_audit_logs`. The calculation engine will be a pure TypeScript module (decimal.js) with N/A for zero denominators, mirrored by SQL views for aggregates and fully unit-tested.
 
