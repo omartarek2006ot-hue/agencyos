@@ -4,7 +4,7 @@
 
 AgencyOS is an agency management system: clients, projects and campaigns, tasks, team, creative production, approvals, billing and campaign financial intelligence in one place. The first deployment is for **MUSE — Creating Influence**. The architecture is multi-tenant, so more organizations can be added later without a rebuild.
 
-> **Build status: Phase 2 (Operations) complete.** Modules for later phases appear in the navigation with a clear "Scheduled · Phase N" page. None of them pretend to work. See [Roadmap](#roadmap).
+> **Build status: Phase 3 (Financial Intelligence) complete.** Modules for later phases appear in the navigation with a clear "Scheduled · Phase N" page. None of them pretend to work. See [Roadmap](#roadmap).
 
 ## Stack
 
@@ -58,7 +58,7 @@ Open http://localhost:3000.
 - **Real setup:** set `ALLOW_PUBLIC_SIGNUP=true`, sign up, and create the MUSE organization on the onboarding screen. You become its owner. Then set `ALLOW_PUBLIC_SIGNUP=false` and add everyone else from **Settings → Users & Permissions**. Only the first organization can be self-created; see [Multi-tenancy](#multi-tenancy).
 - **After bootstrap, also turn off sign-ups in Supabase** (Dashboard → Authentication → Sign In / Providers → *Allow new users to sign up*). `ALLOW_PUBLIC_SIGNUP` only hides the `/signup` page; the Supabase Auth API accepts sign-ups directly unless they are disabled there. Accounts created that way get no organization and see "Waiting for access", but there is no reason to allow them.
 - **Password reset:** add `<NEXT_PUBLIC_APP_URL>/auth/callback` to Authentication → URL Configuration → Redirect URLs, and configure SMTP for production. Users reset passwords from **Forgot your password?** on the login page, and change them under **My profile** (the current password is required).
-- **Demo data:** set `DEMO_USER_PASSWORD` and run `npm run seed:demo`. This creates MUSE with one demo user per role (`owner@demo.muse.test`, `ops@`, `am@`, `cd@`, `designer@`, `photo@`, `finance@`) plus sample clients (with contract and social details), projects and campaigns with teams, milestones, deliverables and discussion, tasks, calendar events with attendees, availability, invoices and payments. **Use it on development projects only.**
+- **Demo data:** set `DEMO_USER_PASSWORD` and run `npm run seed:demo`. This creates MUSE with one demo user per role (`owner@demo.muse.test`, `ops@`, `am@`, `cd@`, `designer@`, `photo@`, `finance@`) plus sample clients (with contract and social details), projects and campaigns with teams, milestones, deliverables and discussion, tasks, calendar events with attendees, availability, invoices and payments, plus Phase 3 finance data: exchange rates, billing profiles, campaign plans, revenue (with a refund and a correction), expenses (one voided), and platform-reported delivery figures. **Use it on development projects only.**
 
 If the Supabase variables are missing, the app shows a `/setup` page explaining what to configure.
 
@@ -84,10 +84,11 @@ The service role key is imported only in `src/lib/supabase/admin.ts`, which is m
 | `npm run dev` / `build` / `start` | Next.js |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
-| `npm test` | Vitest unit tests (money, date ranges, permissions, navigation filtering) |
+| `npm test` | Vitest unit tests (money, financial formulas and N/A handling, date ranges, permissions, navigation filtering, the Excel writer) |
 | `npm run test:db` | RLS, integrity and security-regression tests (`supabase/tests/*.test.sql`). Needs `DATABASE_URL` pointing at a migrated database, e.g. `postgresql://postgres:postgres@127.0.0.1:54322/postgres` for the local CLI stack. Runs in a transaction and rolls back. |
 | `npm run test:e2e` | Playwright smoke test against a running, freshly demo-seeded app (`BASE_URL`, `DEMO_USER_PASSWORD`). It creates and removes records, so re-seed before running it again. |
 | `npm run test:e2e:ops` | Phase 2 flows: client CRUD, logo upload, files (upload, signed download, delete), projects with milestones, deliverables and discussion, task list/board/calendar (including keyboard drag), team profiles and availability, calendar events, and per-role restrictions. Needs Storage. Re-seed first. |
+| `npm run test:e2e:finance` | Phase 3 flows: revenue (validation, duplicate order references, refunds, history, voids), expenses with corrections, exchange rates, campaign plans and platform figures, invoices (draft → issue → partial payment, overpayment refused, PDF), billing profiles, report previews and PDF/Excel exports, read-only finance for operations managers, and no finance access for designers or signed-out users. Re-seed first. |
 | `node tests/e2e/crawl.mjs` | Opens every route (and client, project, task and team detail pages and alternate views) as every role, plus suspended, portal and no-organization users. It checks access against the database permission matrix, the navigation, layout overflow at desktop, tablet and mobile widths, console errors and open redirects. Needs `SUPABASE_SERVICE_ROLE_KEY` to create its fixture users. |
 | `npm run seed:demo` | Demo data (see above) |
 
@@ -117,7 +118,16 @@ The service role key is imported only in `src/lib/supabase/admin.ts`, which is m
   - Overpayments and currency mismatches are rejected.
   - Exchange rates are frozen on each document.
   - Dashboard money figures travel as strings to preserve `NUMERIC` precision.
-- **Agency billing vs campaign money:** Invoices and payments are MUSE's own revenue. They are kept separate from campaign advertising revenue and spend, which arrive in Phase 3.
+- **Agency billing vs campaign money:** Invoices and payments are MUSE's own revenue. Campaign revenue (the client's sales) and campaign costs live in a separate ledger, and every screen and report shows the two in separate sections. They are never added together.
+- **The financial ledger is append-only in effect:**
+  - Amounts, dates, currencies and client or campaign links on revenue and expense entries can't be edited. Only descriptive fields can change, such as verification, attribution, vendor and payment status.
+  - Changes go through immutable adjustments (corrections, refunds) or a void with a reason. Entries can't be deleted.
+  - Every change to financial tables is written to the append-only `financial_audit_logs`, which needs `finance.read` and `audit.read` to view.
+- **No double counting:**
+  - An order reference can be recorded only once per client, enforced by a unique index.
+  - Platform-reported conversion values and ROAS are stored apart from recorded sales and never summed as revenue.
+  - Every revenue entry carries its source, attribution and verification status.
+- **Money:** all amounts are `NUMERIC` in the database, travel as strings, and are calculated with `decimal.js` (`src/lib/finance/calc.ts`). Ratios whose denominator is zero show **N/A**. Each entry freezes the exchange rate in force on its date. An entry in a currency with no rate on or before that date is refused, so no rate is ever guessed.
 
 ## File storage
 
@@ -129,6 +139,39 @@ Two Supabase Storage buckets are created by migration `0006`:
 | `brand-assets` | **public read** (2 MB, PNG/JPEG/WebP/GIF) | Client logos `{org}/logos/{client}/…` and profile images `{org}/avatars/{user}/…` | Logos: `clients.write`. Profile images: the person themselves, or `team.manage`. |
 
 Logos and profile images are public because `<img>` tags can't send auth headers. File names are random UUIDs, so they can't be guessed, but don't upload anything confidential as a logo or avatar. Attachment rows are immutable, their paths are checked against their record, and deleting a client, project or task also removes its files from Storage.
+
+## Modules (Phase 3 — Financial Intelligence)
+
+Navigation: **Financial Intelligence**. Pages need `finance.read`; invoices need `invoices.read`. Writing needs `finance.write` or `invoices.write`. Operations and account managers can read finance; creative roles can't see it.
+
+- **Financial Overview** (`/finance`):
+  - Filters: date range, client, campaign, advertising platform and currency.
+  - *Campaign results*: net revenue, verified share, ad spend, campaign costs, profit and margin, ROI, ROAS.
+  - *MUSE agency finances*: invoiced, collected and collection rate, outstanding, overdue, costs MUSE carried, agency profit.
+  - Monthly trends, expenses by category, whole-campaign *plan vs actual*, a campaign comparison table, and alerts: overdue invoices, unpaid expenses, over-budget, loss-making and below-plan campaigns, unverified revenue.
+  - The platform filter shows a notice that totals are partial.
+- **Client Financials** (`/finance/clients`, `/finance/clients/:id`):
+  - Per-client campaign results next to MUSE billing.
+  - The client dashboard adds a trend, its campaigns, entries not linked to any campaign, recent payments, and the client's **billing profile** (default currency, payment terms, tax rate, tax registration, billing email and address), which new invoices pick up.
+- **Campaign Financials** (`/finance/campaigns`, `/finance/campaigns/:id`):
+  - The **plan**: approved budget and expected revenue, ad spend, production, influencer, agency-fee and other costs.
+  - Expected vs actual with variance and variance %, budget used and remaining, AOV, orders, new customers, cost per new customer, verified revenue, and costs by category.
+  - Platform-reported delivery figures (impressions, clicks, CTR, conversions, CPM, CPC, CPA, CPL), entered by hand per day and platform. These are labelled as unverified.
+  - Running campaigns are never flagged "below plan", because their numbers are not final yet.
+- **Revenue & Expenses** (`/finance/ledger`):
+  - Revenue entries: source, attribution, verification, platform, order reference, orders and new customers.
+  - Expenses in the 10 spec categories, borne by the client or by MUSE (client-less entries are MUSE internal costs), with payment status and method and an optional private receipt (PDF/PNG/JPEG/WebP, 10 MB, `receipts` bucket, 60-second signed downloads).
+  - Corrections, refunds, voids and a per-entry history.
+  - Exchange rates (`Currency rates` tab). The base currency locks once financial records exist.
+- **Invoices & Payments** (`/finance/invoices`):
+  - Drafts with line items, live totals and profile defaults; issue (which locks the invoice), cancel with a reason, delete drafts.
+  - Partial payments, with overpayments refused. Payments are voided with a reason, never edited.
+  - Each invoice downloads as a **PDF** (`/finance/invoices/:id/pdf`).
+- **Financial Reports** (`/finance/reports`):
+  - Agency-wide, client or campaign reports for any date range.
+  - One report model feeds the on-screen preview, the **PDF** and the **Excel** file (`/finance/reports/export`), so they always agree.
+  - Excel files carry real numeric cells written from exact decimals, with a summary sheet and one sheet per table.
+- **Not in Phase 3 (scheduled for Phase 5):** forecasting, advertising-platform connections (Meta, Google, TikTok), automatic imports, attribution models and automated alert delivery. Their pages say so. The PDF fonts are the PDF standard set, so Arabic text in names or descriptions prints as "?" in PDFs; Excel files keep it intact.
 
 ## Modules (Phase 2)
 
@@ -163,6 +206,8 @@ src/
     auth/              session context, permissions
     supabase/          browser, server, admin and proxy clients
     money.ts           decimal-safe money helpers
+    finance/calc.ts    financial formulas (ROI, ROAS, CPM, variance, …) with N/A for zero denominators
+    pdf/, xlsx/        PDF (pdf-lib) and Excel (hand-written OOXML via fflate) writers
   proxy.ts             session refresh and route protection (Next 16 "proxy", formerly middleware)
 supabase/
   migrations/          SQL migrations (source of truth for schema, RLS and triggers)
@@ -179,8 +224,8 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 |---|---|---|
 | 1. Foundation | Setup, schema, auth, RBAC and RLS, design system, sidebar, dashboard, Users & Permissions, General settings, Audit logs | ✅ Done |
 | 2. Operations | Clients (CRM), Projects & Campaigns, Tasks (list, Kanban, calendar), Team, Calendar, file storage | ✅ Done |
-| 3. Financial Intelligence | Financial tables, revenue and expense entry, budgets, calculation engine, client and campaign dashboards, invoices UI, reports (PDF/Excel) | Next |
-| 4. Creative Studio | Content planner, production, media library, approvals, client portal | Planned |
+| 3. Financial Intelligence | Financial tables, revenue and expense entry, budgets, calculation engine, client and campaign dashboards, invoices UI, reports (PDF/Excel) | ✅ Done |
+| 4. Creative Studio | Content planner, production, media library, approvals, client portal | Next |
 | 5. Automations | Meta, Google Ads and TikTok integrations, sync, attribution, alerts, forecasting | Planned |
 | 6. AI | Assistant grounded in authorized AgencyOS data | Planned |
 

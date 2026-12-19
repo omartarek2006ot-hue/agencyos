@@ -69,6 +69,7 @@ await ensureUser("nobody@demo.muse.test", "No Org Yet");
 const one = async (q) => (await q.limit(1).single()).data;
 const aProject = await one(admin.from("projects").select("id").eq("organization_id", org.id).eq("kind", "campaign"));
 const aTask = await one(admin.from("tasks").select("id").eq("organization_id", org.id));
+const anInvoice = await one(admin.from("invoices").select("id").eq("organization_id", org.id).neq("status", "draft"));
 const aMember = await one(admin.from("organization_members").select("user_id").eq("organization_id", org.id).eq("role", "designer").eq("status", "active"));
 export const DETAIL_ROUTES = {
   [`/clients/${aClient.id}`]: "clients.read",
@@ -84,6 +85,13 @@ export const DETAIL_ROUTES = {
   [`/team/${aMember.user_id}`]: "team.read",
   "/calendar?view=week": "calendar.read",
   "/calendar?view=day": "calendar.read",
+  [`/finance/campaigns/${aProject.id}`]: "finance.read",
+  [`/finance/clients/${aClient.id}`]: "finance.read",
+  [`/finance/invoices/${anInvoice.id}`]: "invoices.read",
+  "/finance/ledger?tab=expenses": "finance.read",
+  "/finance/ledger?tab=rates": "finance.read",
+  [`/finance/reports?scope=campaign&campaign=${aProject.id}`]: "finance.read",
+  [`/finance/reports?scope=client&client=${aClient.id}`]: "finance.read",
 };
 const ALL_ROUTES = { ...ROUTES, ...DETAIL_ROUTES };
 const pathOf = (route) => route.split("?")[0];

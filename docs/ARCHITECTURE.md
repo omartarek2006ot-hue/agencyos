@@ -44,11 +44,25 @@ Every organization-owned table has `organization_id uuid not null`, UUID primary
 
 Comment and attachment activity is gated by the permission of the record it belongs to (`tasks.read`, `projects.read` or `clients.read`), and task-level activity carries the task's project and client so it shows in their feeds.
 
-### Planned for Phase 3 (financial intelligence)
-`financial_profiles`, `campaign_budgets` (expected values per category), `financial_revenues` (source, attribution status, verification status, refunds), `financial_expenses` (category, payment status, receipt in Storage), `currency_rates`, `financial_forecasts`, `financial_adjustments` (corrections are appended, never overwritten), `financial_audit_logs`. The calculation engine will be a pure TypeScript module (decimal.js) with N/A for zero denominators, mirrored by SQL views for aggregates and fully unit-tested.
+### Added in Phase 3 (financial intelligence, migration 0007)
+
+| Area | Tables and functions |
+|---|---|
+| Rates | `currency_rates` (rate to base per currency and effective date), `resolve_exchange_rate(org, currency, date)`, `fin_require_rate`; the base currency locks once invoices or entries exist |
+| Profiles and plans | `financial_profiles` (per-client billing defaults), `campaign_budgets` (one per campaign: approved budget and expected revenue and costs per bucket, with the rate frozen when saved) |
+| Ledger | `financial_revenues` and `financial_expenses`: original currency plus a frozen rate, generated base-currency columns, and source, attribution and verification metadata. Amounts, dates, currency and links are immutable (`fin_entries_before_update`); entries can't be deleted, only voided with a reason. A unique partial index on `(org, client, lower(order_reference))` prevents duplicate sales. |
+| Adjustments | `financial_adjustments` (correction or refund for exactly one entry; signed, with a reason; immutable). A trigger rolls them into the parent's totals under the `aos.internal_recalc` flag. |
+| Platform data | `ad_performance_daily` (manual entries now, imports and API in Phase 5): impressions, reach, clicks, conversions, leads, reported spend, reported conversion value and ROAS. These are kept apart from recorded revenue and expenses. |
+| Audit | `financial_audit_logs`: append-only, written by a SECURITY DEFINER trigger on every financial table |
+| Storage | private bucket `receipts` (`{org}/expenses/{random}/{file}`) |
+| Aggregates | `fin_revenue_rows`, `fin_expense_rows`, `finance_campaign_rollup`, `finance_monthly_trend`, `finance_expense_breakdown`, `finance_agency_summary`. All are SECURITY INVOKER, so RLS applies; money comes back as text; voided entries are excluded. |
+
+The aggregates return totals; every ratio (ROI, ROAS, margin, CPM, CPC, CTR, CPA, CPL, conversion rate, AOV, CAC, variance %) is computed in `src/lib/finance/calc.ts` with decimal.js, returning `null` (shown as N/A) for a zero denominator. Totals across campaigns are recomputed from summed amounts, never averaged from per-campaign percentages. Reports (`src/features/finance/report.ts`) build one model that the preview, `PdfWriter` and the OOXML writer all render.
+
+`financial_forecasts` is deferred to Phase 5 together with forecasting.
 
 ### Planned for Phase 5 (advertising)
-`ad_platform_connections` (tokens encrypted and server-only), `ad_accounts`, `ad_campaign_mappings` (one internal campaign to many external ones, mapped manually), `ad_performance_daily` (platform-reported values kept separate from AgencyOS-calculated metrics, unique per platform, campaign and date for duplicate detection), plus sync logs.
+`ad_platform_connections` (tokens encrypted and server-only), `ad_accounts`, `ad_campaign_mappings` (one internal campaign to many external ones, mapped manually), and sync logs. Imports will write to the existing `ad_performance_daily`, which is unique per campaign, platform, date and external campaign ID, with `source = 'import' | 'api'`.
 
 ## Roles → permissions
 Defined in `20261219000001_foundation.sql`. Summary:

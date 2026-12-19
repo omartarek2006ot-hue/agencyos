@@ -51,3 +51,7 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+export const RECEIPTS_BUCKET = "receipts";
+export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
+export const RECEIPT_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp"];

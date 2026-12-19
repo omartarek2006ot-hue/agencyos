@@ -104,7 +104,7 @@ export function ProjectForm({
       <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
         <DialogHeader>
           <DialogTitle>{project ? `Edit ${project.name}` : `New ${noun}`}</DialogTitle>
-          <DialogDescription>Campaigns are projects that run advertising; they get financial dashboards in Phase 3.</DialogDescription>
+          <DialogDescription>Campaigns are projects that run advertising; they also get a financial dashboard under Campaign Financials.</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-4 sm:grid-cols-2">
           <FormField id="pf-name" label="Name" error={e.name?.message} required className="sm:col-span-2">

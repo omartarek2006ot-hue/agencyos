@@ -20,6 +20,10 @@ import { getDashboard, getQuickCreateOptions } from "@/features/dashboard/querie
 import { ActivityFeed } from "@/components/shared/activity-feed";
 import { DateRangeFilter } from "@/features/dashboard/date-range-filter";
 import { QuickActions } from "@/features/dashboard/quick-actions";
+import { entryOptions, getFinanceOptions } from "@/features/finance/queries";
+import { getInvoiceFormOptions } from "@/features/invoices/queries";
+import { RecordExpenseButton } from "@/features/finance/entry-forms";
+import { NewInvoiceButton } from "@/features/invoices/invoice-forms";
 import { RevenueChart } from "@/features/dashboard/revenue-chart";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -40,6 +44,12 @@ export default async function DashboardPage({
   const cur = s.base_currency;
   const canBilling = p.has("invoices.read");
   const firstName = ctx.profile.full_name.split(" ")[0];
+  const canExpense = p.has("finance.write");
+  const canInvoice = p.has("invoices.write");
+  const [financeOptions, invoiceOptions] = await Promise.all([
+    canExpense ? getFinanceOptions(ctx) : null,
+    canInvoice ? getInvoiceFormOptions(ctx, s.today) : null,
+  ]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -56,9 +66,13 @@ export default async function DashboardPage({
           client: p.has("clients.write"),
           project: p.has("projects.write") && p.has("clients.read"),
           task: p.has("tasks.write"),
-          expense: p.has("finance.write"),
-          invoice: p.has("invoices.write"),
         }}
+        finance={(canExpense || canInvoice) && (
+          <>
+            {canExpense && financeOptions && <RecordExpenseButton options={entryOptions(ctx, financeOptions)} variant="secondary" />}
+            {canInvoice && invoiceOptions && <NewInvoiceButton options={invoiceOptions} variant="secondary" label="Create invoice" />}
+          </>
+        )}
       />
 
       <section aria-label="Key figures" className="grid grid-cols-2 gap-3 md:grid-cols-4 [&>*]:min-w-0">

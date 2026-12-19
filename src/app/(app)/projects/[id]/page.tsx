@@ -224,7 +224,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         </Card>
       )}
 
-      {tab === "financials" && canFinance && <Financials ctx={ctx} projectId={project.id} budget={project.budget} currency={project.currency} />}
+      {tab === "financials" && canFinance && <Financials ctx={ctx} projectId={project.id} budget={project.budget} currency={project.currency} isCampaign={project.kind === "campaign"} />}
 
       {tab === "activity" && (
         <Card>
@@ -236,7 +236,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   );
 }
 
-async function Financials({ ctx, projectId, budget, currency }: { ctx: SessionContext; projectId: string; budget: string | null; currency: string }) {
+async function Financials({ ctx, projectId, budget, currency, isCampaign }: { ctx: SessionContext; projectId: string; budget: string | null; currency: string; isCampaign: boolean }) {
   const fin = await getProjectFinancials(ctx, projectId);
   if (!fin) return null;
   const base = ctx.organization.base_currency;
@@ -248,7 +248,7 @@ async function Financials({ ctx, projectId, budget, currency }: { ctx: SessionCo
         <StatCard label="Collected" icon={Receipt} value={formatMoney(fin.summary.collected_base, base)} />
         <StatCard label="Outstanding" icon={Receipt} value={formatMoney(fin.summary.outstanding_base, base)} tone={Number(fin.summary.outstanding_base) > 0 ? "gold" : "default"} />
       </div>
-      <p className="text-xs text-subtle">Agency billing for this engagement in {base}. Advertising spend, costs and profitability arrive with Financial Intelligence (Phase 3).</p>
+      <p className="text-xs text-subtle">Agency billing for this engagement in {base}.{isCampaign && ctx.permissions.has("finance.read") ? <> Campaign revenue, costs and profitability are on its <Link href={`/finance/campaigns/${projectId}`} className="text-gold hover:underline">financial dashboard</Link>.</> : null}</p>
       <Card>
         <CardHeader><CardTitle>Invoices</CardTitle></CardHeader>
         {fin.invoices.length === 0 ? (

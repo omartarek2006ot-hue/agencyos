@@ -3,7 +3,8 @@
  *  AgencyOS — DEMO DATA SEED SCRIPT
  *  Creates a clearly-labelled demo dataset for the MUSE organization:
  *  demo users (one per role), clients, projects (team, milestones,
- *  deliverables, discussion), tasks, calendar events, invoices and payments. Every demo user's email ends in @demo.muse.test.
+ *  deliverables, discussion), tasks, calendar events, invoices and payments, and
+ *  financial intelligence data (rates, budgets, revenue, expenses, adjustments, ad delivery). Every demo user's email ends in @demo.muse.test.
  *
  *  This is demonstration data ONLY. Do not run against a production project
  *  that holds real data.
@@ -108,6 +109,8 @@ async function main() {
       { organization_id: orgId, client_id: C["Cairo Roastery"], kind: "project", name: "Brand Refresh", type: "branding", status: "active", priority: "medium", start_date: d(subDays(today, 35)), end_date: d(addDays(today, 25)), budget: "180000.00", currency: "EGP", owner_id: ids.cd },
       { organization_id: orgId, client_id: C["Cairo Roastery"], kind: "campaign", name: "Ramadan Performance Ads", type: "digital_advertising", status: "planning", priority: "high", start_date: d(addDays(today, 30)), end_date: d(addDays(today, 75)), budget: "12000.00", currency: "USD", owner_id: ids.am },
       { organization_id: orgId, client_id: C["Sahel Living"], kind: "project", name: "North Coast Villas Film", type: "videography", status: "active", priority: "urgent", start_date: d(subDays(today, 7)), end_date: d(addDays(today, 6)), budget: "240000.00", currency: "EGP", owner_id: ids.ops },
+      { organization_id: orgId, client_id: C["Nile Cosmetics"], kind: "campaign", name: "Winter Collection Teaser", type: "social_media_campaign", status: "completed", priority: "medium", start_date: d(subMonths(today, 5)), end_date: d(subMonths(today, 3)), budget: "180000.00", currency: "EGP", owner_id: ids.am },
+      { organization_id: orgId, client_id: C["Sahel Living"], kind: "campaign", name: "Sahel Summer Bookings", type: "digital_advertising", status: "completed", priority: "high", start_date: d(subMonths(today, 7)), end_date: d(subMonths(today, 4)), budget: "220000.00", currency: "EGP", owner_id: ids.ops },
       { organization_id: orgId, client_id: C["Atelier Noor"], kind: "project", name: "Identity & Lookbook", type: "branding", status: "planning", priority: "low", start_date: d(addDays(today, 5)), end_date: d(addDays(today, 50)), budget: "120000.00", currency: "EGP", owner_id: ids.cd },
     ], { defaultToNull: false }).select("id, name"),
     "projects",
@@ -214,6 +217,95 @@ async function main() {
   await invoice("Cairo Roastery", subDays(today, 40), 21, [{ description: "Brand refresh — phase 1 (50%)", quantity: "1", unit_price: "90000.00", tax_rate: "14" }], [{ amount: "50000.00", on: subDays(today, 20) }]);
   await invoice("Sahel Living", subDays(today, 45), 30, [{ description: "Villa film — pre-production", quantity: "1", unit_price: "80000.00", tax_rate: "14" }], []);
   await invoice("Cairo Roastery", subDays(today, 15), 30, [{ description: "Ad creative production", quantity: "1", unit_price: "2500.00", tax_rate: "0" }], [{ amount: "1000.00", on: subDays(today, 5) }], "USD", "48.50000000");
+
+  // Financial intelligence (Phase 3): rates, billing profiles, campaign plans,
+  // the client's attributed revenue, campaign and internal expenses, an
+  // appended refund/correction and platform-reported delivery data.
+  must(await admin.from("currency_rates").insert([
+    { organization_id: orgId, currency: "USD", rate_to_base: "48.50000000", effective_date: d(subMonths(today, 9)), source: "Central Bank of Egypt" },
+    { organization_id: orgId, currency: "USD", rate_to_base: "50.10000000", effective_date: d(subMonths(today, 2)), source: "Central Bank of Egypt" },
+    { organization_id: orgId, currency: "EUR", rate_to_base: "54.20000000", effective_date: d(subMonths(today, 9)), source: "Central Bank of Egypt" },
+  ]).select("id"), "currency rates");
+  must(await admin.from("financial_profiles").insert([
+    { organization_id: orgId, client_id: C["Nile Cosmetics"], billing_currency: "EGP", payment_terms_days: 14, default_tax_rate: "14", billing_email: "accounts@nilecosmetics.example", tax_registration_number: "100-234-567" },
+    { organization_id: orgId, client_id: C["Cairo Roastery"], billing_currency: "EGP", payment_terms_days: 21, default_tax_rate: "14" },
+  ], { defaultToNull: false }).select("id"), "financial profiles");
+  must(await admin.from("campaign_budgets").insert([
+    { organization_id: orgId, campaign_id: P["Summer Glow Launch"], currency: "EGP", approved_budget: "350000.00", expected_revenue: "1100000.00", expected_ad_spend: "180000.00", expected_production: "70000.00", expected_influencer: "45000.00", expected_agency_fees: "45000.00", expected_other: "10000.00", notes: "Target 3.5× ROAS on Meta and TikTok." },
+    { organization_id: orgId, campaign_id: P["Winter Collection Teaser"], currency: "EGP", approved_budget: "180000.00", expected_revenue: "520000.00", expected_ad_spend: "90000.00", expected_production: "40000.00", expected_influencer: "20000.00", expected_agency_fees: "30000.00" },
+    { organization_id: orgId, campaign_id: P["Sahel Summer Bookings"], currency: "EGP", approved_budget: "220000.00", expected_revenue: "700000.00", expected_ad_spend: "150000.00", expected_production: "35000.00", expected_agency_fees: "35000.00" },
+    { organization_id: orgId, campaign_id: P["Ramadan Performance Ads"], currency: "USD", approved_budget: "12000.00", expected_revenue: "42000.00", expected_ad_spend: "9000.00", expected_production: "1500.00", expected_agency_fees: "1500.00" },
+  ], { defaultToNull: false }).select("id"), "campaign budgets");
+
+  type Rev = { client: string; campaign?: string; on: Date; amount: string; refund?: string; currency?: string; source: string; attribution: string; platform?: string; ref?: string; orders?: number; newCustomers?: number; verified?: string; description: string };
+  const revenue = (r: Rev) => ({
+    organization_id: orgId, client_id: C[r.client], campaign_id: r.campaign ? P[r.campaign] : null, revenue_date: d(r.on), amount: r.amount,
+    refund_amount: r.refund ?? "0", currency: r.currency ?? "EGP", source: r.source, attribution_status: r.attribution, ad_platform: r.platform ?? null,
+    order_reference: r.ref ?? null, orders_count: r.orders ?? null, new_customers: r.newCustomers ?? null, verification_status: r.verified ?? "unverified",
+    description: r.description, created_by: ids.finance,
+  });
+  const revenues = must(await admin.from("financial_revenues").insert([
+    revenue({ client: "Sahel Living", campaign: "Sahel Summer Bookings", on: subMonths(today, 6), amount: "260000.00", source: "crm", attribution: "attributed", platform: "meta", ref: "SSB-CRM-01", orders: 4, newCustomers: 4, verified: "verified", description: "Chalet bookings — Meta lead ads" }),
+    revenue({ client: "Sahel Living", campaign: "Sahel Summer Bookings", on: subMonths(today, 5), amount: "340000.00", source: "crm", attribution: "attributed", platform: "google", ref: "SSB-CRM-02", orders: 5, newCustomers: 5, verified: "verified", description: "Chalet bookings — Google search" }),
+    revenue({ client: "Sahel Living", campaign: "Sahel Summer Bookings", on: subMonths(today, 4), amount: "185000.00", refund: "45000.00", source: "crm", attribution: "attributed", platform: "meta", ref: "SSB-CRM-03", orders: 3, newCustomers: 3, verified: "verified", description: "Late-season bookings (one cancellation)" }),
+    revenue({ client: "Nile Cosmetics", campaign: "Winter Collection Teaser", on: subMonths(today, 4), amount: "210000.00", source: "ecommerce_store", attribution: "attributed", platform: "meta", ref: "NC-SHOP-W1", orders: 700, newCustomers: 260, verified: "verified", description: "Online store — Winter collection" }),
+    revenue({ client: "Nile Cosmetics", campaign: "Winter Collection Teaser", on: subMonths(today, 3), amount: "165000.00", refund: "6500.00", source: "ecommerce_store", attribution: "attributed", platform: "tiktok", ref: "NC-SHOP-W2", orders: 540, newCustomers: 190, verified: "verified", description: "Online store — TikTok traffic" }),
+    revenue({ client: "Nile Cosmetics", campaign: "Winter Collection Teaser", on: subMonths(today, 3), amount: "48000.00", source: "pos_system", attribution: "partially_attributed", ref: "NC-POS-W", orders: 210, verified: "unverified", description: "Retail counters (client estimate)" }),
+    revenue({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 15), amount: "182500.00", source: "ecommerce_store", attribution: "attributed", platform: "meta", ref: "NC-SHOP-S1", orders: 610, newCustomers: 240, verified: "verified", description: "Online store — launch week" }),
+    revenue({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 6), amount: "126750.50", refund: "3250.50", source: "ecommerce_store", attribution: "attributed", platform: "tiktok", ref: "NC-SHOP-S2", orders: 405, newCustomers: 170, verified: "unverified", description: "Online store — TikTok creators" }),
+    revenue({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 3), amount: "41000.00", source: "client_reported", attribution: "unattributed", ref: "NC-RETAIL-S", orders: 150, verified: "disputed", description: "Retail uplift reported by client" }),
+  ]).select("id, order_reference"), "revenues") as { id: string; order_reference: string }[];
+  const R = Object.fromEntries(revenues.map((r) => [r.order_reference, r.id]));
+
+  type Exp = { client?: string; campaign?: string; on: Date; category: string; amount: string; currency?: string; description: string; vendor?: string; paidBy?: string; status?: string; method?: string; platform?: string };
+  const expense = (e: Exp) => ({
+    organization_id: orgId, client_id: e.client ? C[e.client] : null, campaign_id: e.campaign ? P[e.campaign] : null, expense_date: d(e.on),
+    category: e.category, amount: e.amount, currency: e.currency ?? "EGP", description: e.description, vendor: e.vendor ?? null,
+    paid_by: e.paidBy ?? (e.client ? "client" : "agency"), payment_status: e.status ?? "paid", payment_method: e.method ?? "bank_transfer",
+    ad_platform: e.platform ?? null, created_by: ids.finance,
+  });
+  const expenses = must(await admin.from("financial_expenses").insert([
+    expense({ client: "Sahel Living", campaign: "Sahel Summer Bookings", on: subMonths(today, 6), category: "advertising", amount: "1400.00", currency: "USD", description: "Meta lead ads — June", vendor: "Meta Platforms", platform: "meta", method: "card" }),
+    expense({ client: "Sahel Living", campaign: "Sahel Summer Bookings", on: subMonths(today, 5), category: "advertising", amount: "62000.00", description: "Google search campaign", vendor: "Google", platform: "google", method: "card" }),
+    expense({ client: "Sahel Living", campaign: "Sahel Summer Bookings", on: subMonths(today, 6), category: "videography", amount: "38000.00", description: "Drone footage", vendor: "SkyFrame Studio", paidBy: "agency" }),
+    expense({ client: "Sahel Living", campaign: "Sahel Summer Bookings", on: subMonths(today, 5), category: "agency_fees", amount: "35000.00", description: "Campaign management fee" }),
+    expense({ client: "Nile Cosmetics", campaign: "Winter Collection Teaser", on: subMonths(today, 5), category: "photography", amount: "24000.00", description: "Teaser shoot", vendor: "MUSE Studio", paidBy: "agency" }),
+    expense({ client: "Nile Cosmetics", campaign: "Winter Collection Teaser", on: subMonths(today, 4), category: "advertising", amount: "58000.00", description: "Meta ads — teaser", vendor: "Meta Platforms", platform: "meta", method: "card" }),
+    expense({ client: "Nile Cosmetics", campaign: "Winter Collection Teaser", on: subMonths(today, 3), category: "advertising", amount: "41000.00", description: "TikTok ads — teaser", vendor: "TikTok", platform: "tiktok", method: "card" }),
+    expense({ client: "Nile Cosmetics", campaign: "Winter Collection Teaser", on: subMonths(today, 4), category: "influencers", amount: "22000.00", description: "Beauty creators (3)", vendor: "Creators collective" }),
+    expense({ client: "Nile Cosmetics", campaign: "Winter Collection Teaser", on: subMonths(today, 4), category: "agency_fees", amount: "30000.00", description: "Campaign management fee" }),
+    expense({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 19), category: "photography", amount: "37000.00", description: "Launch key visuals", vendor: "MUSE Studio", paidBy: "agency" }),
+    expense({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 17), category: "editing", amount: "12500.00", description: "Reels editing", vendor: "Freelance editor", paidBy: "agency", status: "unpaid", method: "instapay" }),
+    expense({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 14), category: "advertising", amount: "95500.00", description: "Meta ads — launch", vendor: "Meta Platforms", platform: "meta", method: "card" }),
+    expense({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 7), category: "advertising", amount: "1250.00", currency: "USD", description: "TikTok Spark ads", vendor: "TikTok", platform: "tiktok", method: "card" }),
+    expense({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 12), category: "influencers", amount: "48000.00", description: "Creator partnerships (4)", vendor: "Creators collective", status: "partially_paid" }),
+    expense({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 10), category: "agency_fees", amount: "45000.00", description: "Campaign management fee" }),
+    expense({ client: "Nile Cosmetics", campaign: "Summer Glow Launch", on: subDays(today, 9), category: "transportation", amount: "3800.00", description: "Shoot transport", vendor: "Careem Business", paidBy: "agency" }),
+    expense({ on: subMonths(today, 2), category: "other", amount: "9200.00", description: "Adobe & Figma subscriptions", vendor: "Adobe / Figma", method: "card" }),
+    expense({ on: subMonths(today, 1), category: "other", amount: "9200.00", description: "Adobe & Figma subscriptions", vendor: "Adobe / Figma", method: "card" }),
+    expense({ on: subDays(today, 4), category: "production", amount: "26000.00", description: "Studio lighting upgrade", vendor: "Cairo Pro Gear", status: "unpaid" }),
+  ]).select("id, description"), "expenses") as { id: string; description: string }[];
+  const EX = Object.fromEntries(expenses.map((e) => [e.description, e.id]));
+
+  must(await admin.from("financial_adjustments").insert([
+    { organization_id: orgId, revenue_id: R["NC-SHOP-S1"], kind: "refund", amount_delta: "4200.00", adjustment_date: d(subDays(today, 5)), reason: "Returned orders after launch week", created_by: ids.finance },
+    { organization_id: orgId, expense_id: EX["Meta ads — launch"], kind: "correction", amount_delta: "-1500.00", adjustment_date: d(subDays(today, 2)), reason: "Meta billing credit for disapproved ad", created_by: ids.finance },
+  ]).select("id"), "adjustments");
+  must(await admin.from("financial_expenses").update({ voided_at: new Date().toISOString(), void_reason: "Entered twice" })
+    .eq("id", EX["Shoot transport"]).select("id"), "void expense");
+
+  const perf = (campaign: string, platform: string, on: Date, impressions: number, clicks: number, conversions: string, leads: number, spend: string, value: string | null, roas: string | null, currency = "EGP") => ({
+    organization_id: orgId, campaign_id: P[campaign], platform, performance_date: d(on), impressions, clicks, conversions, leads,
+    reported_spend: spend, reported_conversion_value: value, reported_roas: roas, currency, created_by: ids.finance,
+  });
+  must(await admin.from("ad_performance_daily").insert([
+    perf("Summer Glow Launch", "meta", subDays(today, 14), 820000, 14800, "590", 0, "95500.00", "214000.00", "2.2408"),
+    perf("Summer Glow Launch", "tiktok", subDays(today, 7), 1240000, 21500, "420", 0, "1250.00", "2950.00", "2.3600", "USD"),
+    perf("Winter Collection Teaser", "meta", subMonths(today, 4), 560000, 9100, "690", 0, "58000.00", "236000.00", "4.0690"),
+    perf("Winter Collection Teaser", "tiktok", subMonths(today, 3), 910000, 12600, "520", 0, "41000.00", "171000.00", "4.1707"),
+    perf("Sahel Summer Bookings", "meta", subMonths(today, 6), 310000, 5200, "61", 240, "1400.00", null, null, "USD"),
+    perf("Sahel Summer Bookings", "google", subMonths(today, 5), 95000, 6100, "48", 180, "62000.00", "410000.00", "6.6129"),
+  ]).select("id"), "ad performance");
 
   console.log("Demo data created. Sign in as owner@demo.muse.test (or ops@, am@, cd@, designer@, photo@, finance@) with DEMO_USER_PASSWORD.");
 }

@@ -6,11 +6,10 @@ import { useRouter } from "next/navigation";
 import { useForm, useWatch, type FieldValues, type UseFormReturn, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { Building2, FolderPlus, ListPlus, Receipt, FileText, Plus } from "lucide-react";
+import { Building2, FolderPlus, ListPlus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
-import { Tooltip } from "@/components/ui/tooltip";
 import {
   Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -29,9 +28,12 @@ type Kind = "client" | "project" | "task";
 export function QuickActions({
   options,
   can,
+  finance,
 }: {
   options: QuickCreateOptions;
-  can: { client: boolean; project: boolean; task: boolean; expense: boolean; invoice: boolean };
+  can: { client: boolean; project: boolean; task: boolean };
+  /** Record-expense and new-invoice buttons, rendered by the page when the user may use them. */
+  finance?: React.ReactNode;
 }) {
   const [open, setOpen] = React.useState<Kind | null>(null);
   const close = () => setOpen(null);
@@ -53,24 +55,7 @@ export function QuickActions({
             <ListPlus /> Create task
           </Button>
         )}
-        {can.expense && (
-          <Tooltip content="Expense entry is part of Financial Intelligence (Phase 3).">
-            <span tabIndex={0}>
-              <Button variant="secondary" size="sm" disabled>
-                <Receipt /> Record expense
-              </Button>
-            </span>
-          </Tooltip>
-        )}
-        {can.invoice && (
-          <Tooltip content="The invoicing screens arrive in Phase 3. The invoice database layer is already live.">
-            <span tabIndex={0}>
-              <Button variant="secondary" size="sm" disabled>
-                <FileText /> Create invoice
-              </Button>
-            </span>
-          </Tooltip>
-        )}
+        {finance}
       </div>
 
       <Dialog open={open === "client"} onOpenChange={(o) => !o && close()}>
@@ -202,7 +187,7 @@ function ProjectDialog({
       <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
         <DialogHeader>
           <DialogTitle>Create project or campaign</DialogTitle>
-          <DialogDescription>Campaigns get financial dashboards in Phase 3.</DialogDescription>
+          <DialogDescription>Campaigns also get a financial dashboard with budget, expected vs actual and ROI.</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-4 sm:grid-cols-2">
           <FormField id="p-name" label="Name" error={e.name?.message} required className="sm:col-span-2">

@@ -26,6 +26,8 @@
   --info-soft: rgb(124 152 182 / 0.12);
   --ring: rgb(198 166 100 / 0.55);
   --chart-1: #c4943c;  /* validated: L/chroma/contrast on --surface */
+  --chart-2: #338ced;  /* slots 1–3 validated together (CVD ΔE ≥ 18) on --surface */
+  --chart-3: #00a888;
   color-scheme: dark;
 }
 

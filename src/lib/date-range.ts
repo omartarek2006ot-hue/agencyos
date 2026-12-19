@@ -8,6 +8,7 @@ export const RANGE_PRESETS = [
   { key: "last_month", label: "Last month" },
   { key: "qtd", label: "This quarter" },
   { key: "ytd", label: "Year to date" },
+  { key: "12m", label: "Last 12 months" },
   { key: "custom", label: "Custom range" },
 ] as const;
 
@@ -28,20 +29,25 @@ export function presetRange(preset: Exclude<RangePreset, "custom">, today: Date)
     }
     case "qtd": return { from: startOfQuarter(today), to: today < endOfQuarter(today) ? today : endOfQuarter(today) };
     case "ytd": return { from: startOfYear(today), to: today };
+    case "12m": return { from: startOfMonth(subMonths(today, 11)), to: today };
   }
 }
 
-/** Parses ?range=…&from=…&to=… safely, defaulting to the last 30 days. Max span: 5 years. */
-export function resolveDateRange(params: { range?: string; from?: string; to?: string }, today = new Date()): DateRange {
-  const preset = RANGE_PRESETS.find((p) => p.key === params.range)?.key ?? "30d";
+/** Parses ?range=…&from=…&to=… safely, defaulting to `fallback` (last 30 days). Max span: 5 years. */
+export function resolveDateRange(
+  params: { range?: string; from?: string; to?: string },
+  today = new Date(),
+  fallback: Exclude<RangePreset, "custom"> = "30d",
+): DateRange {
+  const preset = RANGE_PRESETS.find((p) => p.key === params.range)?.key ?? fallback;
   if (preset === "custom") {
     const from = params.from ? parseISO(params.from) : null;
     const to = params.to ? parseISO(params.to) : null;
     if (from && to && isValid(from) && isValid(to) && from <= to && to.getTime() - from.getTime() <= 5 * 366 * 86400000) {
       return { from: iso(from), to: iso(to), preset, label: `${format(from, "d MMM yyyy")} – ${format(to, "d MMM yyyy")}` };
     }
-    const r = presetRange("30d", today);
-    return { from: iso(r.from), to: iso(r.to), preset: "30d", label: "Last 30 days" };
+    const r = presetRange(fallback, today);
+    return { from: iso(r.from), to: iso(r.to), preset: fallback, label: RANGE_PRESETS.find((p) => p.key === fallback)!.label };
   }
   const r = presetRange(preset, today);
   return { from: iso(r.from), to: iso(r.to), preset, label: RANGE_PRESETS.find((p) => p.key === preset)!.label };

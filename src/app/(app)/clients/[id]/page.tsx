@@ -276,7 +276,7 @@ async function FinancialsTab({ ctx, clientId }: { ctx: SessionContext; clientId:
         <StatCard label="Overdue" value={formatMoney(s.overdue_base, cur)} tone={Number(s.overdue_base) > 0 ? "danger" : undefined} icon={Receipt} />
       </div>
       <p className="text-xs text-subtle">
-        MUSE agency billing to this client, in {cur} at the exchange rate frozen on each document. Campaign advertising spend and revenue are not included; they arrive with Financial Intelligence (Phase 3).
+        MUSE agency billing to this client, in {cur} at the exchange rate frozen on each document. Campaign advertising spend and the client&apos;s sales are kept separate, in <Link href={`/finance/clients/${clientId}`} className="text-gold hover:underline">Client Financials</Link>.
         {s.budgets.length > 0 && <> Project budgets: {s.budgets.map((b) => formatMoney(b.total, b.currency)).join(" · ")}.</>}
       </p>
       <Card>
@@ -295,7 +295,7 @@ async function FinancialsTab({ ctx, clientId }: { ctx: SessionContext; clientId:
             <TBody>
               {fin.invoices.map((i) => (
                 <TR key={i.id}>
-                  <TD className="pl-5 font-mono text-[13px]">{i.invoice_number}</TD>
+                  <TD className="pl-5 font-mono text-[13px]"><Link href={`/finance/invoices/${i.id}`} className="hover:text-gold">{i.invoice_number}</Link></TD>
                   <TD><InvoiceStatusBadge status={i.status} /></TD>
                   <TD className="hidden text-[13px] text-muted md:table-cell">{i.project?.name ?? "—"}</TD>
                   <TD className="tabular hidden text-[13px] text-muted sm:table-cell">{formatDate(i.issue_date)}</TD>

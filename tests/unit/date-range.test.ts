@@ -25,3 +25,11 @@ describe("resolveDateRange", () => {
     expect(resolveDateRange({ range: "'; drop table" }, today).preset).toBe("30d");
   });
 });
+
+describe("resolveDateRange (finance)", () => {
+  it("supports the last-12-months preset and a custom fallback", () => {
+    expect(resolveDateRange({ range: "12m" }, today)).toMatchObject({ from: "2026-01-01", to: "2026-12-19" });
+    expect(resolveDateRange({}, today, "12m")).toMatchObject({ preset: "12m", from: "2026-01-01" });
+    expect(resolveDateRange({ range: "custom", from: "bad" }, today, "ytd")).toMatchObject({ preset: "ytd" });
+  });
+});
