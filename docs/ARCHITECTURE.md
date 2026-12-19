@@ -61,6 +61,16 @@ The aggregates return totals; every ratio (ROI, ROAS, margin, CPM, CPC, CTR, CPA
 
 `financial_forecasts` is deferred to Phase 5 together with forecasting.
 
+### Added in Phase 4 (creative studio and portal, migration 0008)
+
+| Area | Tables and functions |
+|---|---|
+| Content | `content_items` (client, project, platform, type, publish time, caption, hashtags, creator, status, published URL). Triggers check that links belong to one client and organization and that the creator is staff; `approved` can only be set by the approval flow (`aos.approval_sync`). |
+| Production | `production_jobs` (kind, stage, timed or all-day session, location, due date, deliverable, lead; client derived from the project) and `production_assignments` (crew with roles). |
+| Media | `media_assets` (path `{org}/media/{client}/…`, MIME, size, dimensions, duration, normalised tags; file facts immutable) and the private `media` bucket. `can_write_media_object` / `can_read_media_object` back the Storage policies. |
+| Approvals | `approval_requests`, `approval_rounds`, `approval_round_assets`, `approval_decisions`. Rows are written only by SECURITY DEFINER functions (`submit_approval`, `resubmit_approval`, `decide_approval`, `withdraw_approval`); history is immutable. `can_view_approval` / `can_view_media` decide what a portal client may read. |
+| Portal | `portal_client_id`, `portal_summary`, `portal_invoices`, `portal_invoice`, `portal_content`, `portal_request_content`. They work only for the client role, compute overdue status from the organization's date, and return client-safe columns. |
+
 ### Planned for Phase 5 (advertising)
 `ad_platform_connections` (tokens encrypted and server-only), `ad_accounts`, `ad_campaign_mappings` (one internal campaign to many external ones, mapped manually), and sync logs. Imports will write to the existing `ad_performance_daily`, which is unique per campaign, platform, date and external campaign ID, with `source = 'import' | 'api'`.
 
@@ -72,4 +82,4 @@ Defined in `20261219000001_foundation.sql`. Summary:
 - **Creative Director:** projects, tasks, creative, approvals.
 - **Designer / Photographer:** read clients and projects, work on tasks and creative.
 - **Finance Manager:** finance and invoices (write), integrations, audit.
-- **Client:** portal only. Sees no internal data until the Phase 4 portal policies are added.
+- **Client:** portal only (`portal.access`). Reads their own projects, deliverables, approvals sent to them, approved content and issued invoices through the portal functions; no internal tables.

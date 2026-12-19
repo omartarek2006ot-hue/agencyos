@@ -53,5 +53,5 @@ export const eventSchema = z
 
 export type EventInput = z.input<typeof eventSchema>;
 
-export const CAL_LAYERS = ["events", "tasks", "projects"] as const;
+export const CAL_LAYERS = ["events", "tasks", "projects", "studio"] as const;
 export type CalLayer = (typeof CAL_LAYERS)[number];

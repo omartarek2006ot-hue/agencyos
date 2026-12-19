@@ -4,7 +4,9 @@
  *  Creates a clearly-labelled demo dataset for the MUSE organization:
  *  demo users (one per role), clients, projects (team, milestones,
  *  deliverables, discussion), tasks, calendar events, invoices and payments, and
- *  financial intelligence data (rates, budgets, revenue, expenses, adjustments, ad delivery). Every demo user's email ends in @demo.muse.test.
+ *  financial intelligence data (rates, budgets, revenue, expenses, adjustments, ad delivery), and the
+ *  creative studio (content plan, productions, generated demo images, approvals) with a client portal user.
+ *  Every demo user's email ends in @demo.muse.test.
  *
  *  This is demonstration data ONLY. Do not run against a production project
  *  that holds real data.
@@ -17,6 +19,7 @@ import { config } from "dotenv";
 import { createClient } from "@supabase/supabase-js";
 import { addDays, format, subDays, subMonths } from "date-fns";
 import { zonedToUtc } from "../src/lib/tz";
+import { demoPng } from "./demo-png";
 
 config({ path: ".env.local" });
 
@@ -307,7 +310,129 @@ async function main() {
     perf("Sahel Summer Bookings", "google", subMonths(today, 5), 95000, 6100, "48", 180, "62000.00", "410000.00", "6.6129"),
   ]).select("id"), "ad performance");
 
-  console.log("Demo data created. Sign in as owner@demo.muse.test (or ops@, am@, cd@, designer@, photo@, finance@) with DEMO_USER_PASSWORD.");
+
+  // ---------------------------------------------------------------------------
+  // Creative studio (Phase 4)
+  // ---------------------------------------------------------------------------
+  // Client portal user for Nile Cosmetics.
+  ids.client = await ensureUser("Mariam Gad", "client@demo.muse.test");
+  must(await admin.from("organization_members").upsert(
+    { organization_id: orgId, user_id: ids.client, role: "client", client_id: C["Nile Cosmetics"], employment_type: "external", job_title: "Marketing Manager, Nile Cosmetics" },
+    { onConflict: "organization_id,user_id" }).select("user_id"), "client member");
+
+  const day = (n: number) => d(addDays(today, n));
+  const content = must(await admin.from("content_items").insert([
+    { title: "Summer Glow — launch post", platform: "instagram", content_type: "carousel", publish_date: day(2), publish_time: "18:00", status: "drafting", client_id: C["Nile Cosmetics"], project_id: P["Summer Glow Launch"], assignee_id: ids.designer,
+      caption: "Your summer glow starts here ☀️ Meet the new Summer Glow range — light, dewy and made for long days. #SummerGlow #NileCosmetics" },
+    { title: "Summer Glow — teaser reel", platform: "instagram", content_type: "reel", publish_date: day(3), publish_time: "19:30", status: "in_review", client_id: C["Nile Cosmetics"], project_id: P["Summer Glow Launch"], assignee_id: ids.photo,
+      caption: "Something golden is coming… 3 days to go. #SummerGlow" },
+    { title: "Summer Glow — TikTok trend", platform: "tiktok", content_type: "short", publish_date: day(5), publish_time: "20:00", status: "drafting", client_id: C["Nile Cosmetics"], project_id: P["Summer Glow Launch"], assignee_id: ids.photo },
+    { title: "Behind the scenes — product shoot", platform: "instagram", content_type: "story", publish_date: day(1), status: "scheduled", client_id: C["Nile Cosmetics"], project_id: P["Summer Glow Launch"], assignee_id: ids.designer,
+      caption: "A peek behind the lens at the Summer Glow shoot." },
+    { title: "Glow routine in 3 steps", platform: "facebook", content_type: "video", publish_date: day(-3), publish_time: "17:00", status: "published", client_id: C["Nile Cosmetics"], project_id: P["Summer Glow Launch"], assignee_id: ids.photo,
+      caption: "Three steps to a summer-ready glow.", published_url: "https://facebook.com/nilecosmetics.example/videos/1" },
+    { title: "New logo reveal (teaser)", platform: "instagram", content_type: "post", publish_date: day(12), status: "idea", client_id: C["Cairo Roastery"], project_id: P["Brand Refresh"], assignee_id: ids.designer },
+    { title: "Roast of the month — December", platform: "instagram", content_type: "carousel", publish_date: day(7), publish_time: "10:00", status: "changes_requested", client_id: C["Cairo Roastery"], assignee_id: ids.designer,
+      caption: "This month's roast: Ethiopian Guji. Notes of peach and jasmine.", notes: "Client wants the price removed from frame 3." },
+    { title: "Villa tour — LinkedIn cut", platform: "linkedin", content_type: "video", publish_date: day(8), status: "drafting", client_id: C["Sahel Living"], project_id: P["North Coast Villas Film"], assignee_id: ids.photo },
+    { title: "Villa tour — YouTube premiere", platform: "youtube", content_type: "video", publish_date: day(10), publish_time: "21:00", status: "idea", client_id: C["Sahel Living"], project_id: P["North Coast Villas Film"], assignee_id: ids.photo },
+    { title: "Holiday hours", platform: "instagram", content_type: "story", publish_date: day(-6), status: "published", client_id: C["Cairo Roastery"], assignee_id: ids.designer },
+  ].map((c) => ({ organization_id: orgId, created_by: ids.am, ...c })), { defaultToNull: false }).select("id, title"), "content") as { id: string; title: string }[];
+  const CI = Object.fromEntries(content.map((c) => [c.title, c.id]));
+
+  const { data: deliverables } = await admin.from("project_deliverables").select("id, title").eq("organization_id", orgId);
+  const DV = Object.fromEntries((deliverables ?? []).map((x) => [x.title, x.id]));
+  const jobs = must(await admin.from("production_jobs").insert([
+    { title: "Summer Glow product shoot", kind: "photography", stage: "editing", project_id: P["Summer Glow Launch"], client_id: C["Nile Cosmetics"], deliverable_id: DV["Launch carousel"],
+      starts_at: at(-2, 10), ends_at: at(-2, 16), due_date: day(1), location: "MUSE studio, Zamalek", lead_id: ids.photo, notes: "Shot list: hero bottle on sand, model close-ups, flat lays (5 SKUs).\nBring the gold reflectors." },
+    { title: "Teaser reels — edit", kind: "editing", stage: "review", project_id: P["Summer Glow Launch"], client_id: C["Nile Cosmetics"], deliverable_id: DV["Teaser reels (15s + 30s)"],
+      due_date: day(0), lead_id: ids.photo },
+    { title: "Drone shoot — North Coast", kind: "videography", stage: "pre_production", project_id: P["North Coast Villas Film"], client_id: C["Sahel Living"],
+      starts_at: at(3, 9), ends_at: at(3, 17), due_date: day(6), location: "Hacienda Bay", lead_id: ids.ops, notes: "Drone permit approved. Golden hour slot 16:30–17:15." },
+    { title: "Packaging mockups", kind: "design", stage: "planning", project_id: P["Brand Refresh"], client_id: C["Cairo Roastery"], deliverable_id: DV["Packaging mockups"],
+      due_date: day(14), lead_id: ids.designer },
+    { title: "Q4 range — studio session", kind: "photography", stage: "delivered", project_id: P["Product Photography — Q4 Range"], client_id: C["Nile Cosmetics"],
+      starts_at: at(-30, 10), ends_at: at(-30, 15), due_date: d(subDays(today, 20)), location: "MUSE studio, Zamalek", lead_id: ids.photo },
+  ].map((j) => ({ organization_id: orgId, created_by: ids.ops, ...j })), { defaultToNull: false }).select("id, title"), "production") as { id: string; title: string }[];
+  const J = Object.fromEntries(jobs.map((j) => [j.title, j.id]));
+  must(await admin.from("production_assignments").insert([
+    { job_id: J["Summer Glow product shoot"], user_id: ids.cd, role_label: "Art direction" },
+    { job_id: J["Summer Glow product shoot"], user_id: ids.designer, role_label: "Styling & retouch" },
+    { job_id: J["Drone shoot — North Coast"], user_id: ids.photo, role_label: "Camera & drone" },
+    { job_id: J["Drone shoot — North Coast"], user_id: ids.am, role_label: "Client liaison" },
+  ].map((a) => ({ organization_id: orgId, ...a }))).select("job_id"), "crew");
+
+  // Generated demo images in the private media bucket.
+  type Rgb = [number, number, number];
+  const images: { title: string; client: string; project?: string; tags: string[]; from: Rgb; to: Rgb }[] = [
+    { title: "Carousel frame 1 — hero", client: "Nile Cosmetics", project: "Summer Glow Launch", tags: ["summer glow", "carousel", "hero"], from: [196, 148, 60], to: [92, 52, 28] },
+    { title: "Carousel frame 2 — texture", client: "Nile Cosmetics", project: "Summer Glow Launch", tags: ["summer glow", "carousel"], from: [232, 190, 140], to: [150, 90, 60] },
+    { title: "Carousel frame 3 — flat lay", client: "Nile Cosmetics", project: "Summer Glow Launch", tags: ["summer glow", "carousel"], from: [240, 214, 170], to: [170, 120, 70] },
+    { title: "Teaser still — warm grade", client: "Nile Cosmetics", project: "Summer Glow Launch", tags: ["summer glow", "reel"], from: [210, 120, 60], to: [60, 30, 20] },
+    { title: "Teaser still — cool grade", client: "Nile Cosmetics", project: "Summer Glow Launch", tags: ["summer glow", "reel"], from: [120, 150, 180], to: [30, 40, 60] },
+    { title: "Q4 range — lipstick set", client: "Nile Cosmetics", project: "Product Photography — Q4 Range", tags: ["q4", "product"], from: [170, 40, 60], to: [60, 10, 20] },
+    { title: "Logo direction A", client: "Cairo Roastery", project: "Brand Refresh", tags: ["logo", "branding"], from: [90, 60, 40], to: [30, 20, 15] },
+    { title: "Logo direction B", client: "Cairo Roastery", project: "Brand Refresh", tags: ["logo", "branding"], from: [200, 170, 130], to: [90, 60, 40] },
+    { title: "Villa exterior — dusk", client: "Sahel Living", project: "North Coast Villas Film", tags: ["villa", "exterior"], from: [60, 120, 170], to: [230, 160, 90] },
+  ];
+  const media: Record<string, string> = {};
+  for (const [i, img] of images.entries()) {
+    const png = demoPng(960, 720, img.from, img.to, i + 7);
+    const file = `${img.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
+    const path = `${orgId}/media/${C[img.client]}/${crypto.randomUUID()}/${file}`;
+    const up = await admin.storage.from("media").upload(path, png, { contentType: "image/png", upsert: false });
+    if (up.error) throw new Error(`media upload: ${up.error.message}`);
+    const row = must(await admin.from("media_assets").insert({
+      organization_id: orgId, client_id: C[img.client], project_id: img.project ? P[img.project] : null, title: `${img.title} (demo)`, tags: img.tags,
+      kind: "image", storage_path: path, file_name: file, mime_type: "image/png", size_bytes: png.length, width: 960, height: 720,
+      uploaded_by: img.client === "Sahel Living" ? ids.photo : ids.designer, description: "DEMO DATA — generated placeholder image.",
+    }).select("id").single(), "media") as { id: string };
+    media[img.title] = row.id;
+  }
+
+  // Approvals go through the same database functions the app uses, as real users.
+  const as = async (key: string) => {
+    const c = createClient(url!, anonKey!, { auth: { persistSession: false } });
+    const r = await c.auth.signInWithPassword({ email: `${key}@demo.muse.test`, password: password! });
+    if (r.error) throw new Error(`${key} sign-in: ${r.error.message}`);
+    return c;
+  };
+  const designer = await as("designer");
+  const photo = await as("photo");
+  const cd = await as("cd");
+  const client = await as("client");
+  const submit = async (who: typeof designer, a: { project: string; title: string; description?: string; audience: "client" | "internal"; due?: number; deliverable?: string; content?: string; note?: string; assets: string[] }) =>
+    must(await who.rpc("submit_approval", {
+      p_project: P[a.project], p_title: a.title, p_description: a.description ?? null, p_audience: a.audience, p_due: a.due != null ? day(a.due) : null,
+      p_deliverable: a.deliverable ? DV[a.deliverable] : null, p_content: a.content ? CI[a.content] : null, p_note: a.note ?? null,
+      p_assets: a.assets.map((t) => media[t]),
+    }), `submit ${a.title}`) as string;
+  const decide = async (who: typeof designer, id: string, kind: string, comment?: string, internal = false) =>
+    must(await who.rpc("decide_approval", { p_request: id, p_kind: kind, p_comment: comment ?? null, p_internal: internal }), `decide ${kind}`);
+
+  const carousel = await submit(designer, {
+    project: "Summer Glow Launch", title: "Launch carousel — final frames", audience: "client", due: 1, deliverable: "Launch carousel",
+    description: "The three hero frames for the launch carousel. Copy goes on top in the final export.", note: "Final retouch, export at 1080 × 1350.",
+    assets: ["Carousel frame 1 — hero", "Carousel frame 2 — texture", "Carousel frame 3 — flat lay"],
+  });
+  await decide(cd, carousel, "comment", "Frame 2 could take a touch more contrast before we send finals.", true);
+  const teaser = await submit(photo, {
+    project: "Summer Glow Launch", title: "Teaser reel — colour grade", audience: "client", due: 2, deliverable: "Teaser reels (15s + 30s)", content: "Summer Glow — teaser reel",
+    description: "Pick the colour grade for the teaser reels.", note: "Two grades to compare.", assets: ["Teaser still — cool grade"],
+  });
+  await decide(client, teaser, "changes_requested", "Please go warmer — the cool grade doesn't match the Summer Glow packaging.");
+  must(await photo.rpc("resubmit_approval", { p_request: teaser, p_note: "Warmer grade applied across both cuts.", p_assets: [media["Teaser still — warm grade"]] }), "resubmit");
+  const launchPost = await submit(designer, {
+    project: "Summer Glow Launch", title: "Launch post — caption & schedule", audience: "client", content: "Summer Glow — launch post", assets: [],
+  });
+  await decide(client, launchPost, "approved", "Looks great, go ahead!");
+  const logos = await submit(designer, {
+    project: "Brand Refresh", title: "Logo directions A/B", audience: "internal", due: 3, deliverable: "Logo suite",
+    description: "Internal pass before we show Cairo Roastery.", assets: ["Logo direction A", "Logo direction B"],
+  });
+  await decide(cd, logos, "approved", "Direction A for the client presentation; keep B as the alternative.");
+
+  console.log("Demo data created. Sign in as owner@demo.muse.test (or ops@, am@, cd@, designer@, photo@, finance@, or client@ for the client portal) with DEMO_USER_PASSWORD.");
 }
 
 main().catch((err) => {

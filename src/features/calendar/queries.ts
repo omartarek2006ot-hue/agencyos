@@ -69,11 +69,40 @@ export async function calendarItems(ctx: SessionContext, p: CalendarParams, even
     events: ctx.permissions.has("calendar.read") && wants("events"),
     tasks: ctx.permissions.has("tasks.read") && wants("tasks") && !p.type,
     projects: ctx.permissions.has("projects.read") && wants("projects") && !p.type,
+    studio: ctx.permissions.has("creative.read") && wants("studio")
+      && (!p.type || ["content_publishing", "photo_session", "video_production", "client_approval"].includes(p.type)),
   };
+  const studioWants = (t: EventType) => !p.type || p.type === t;
 
   const myProjects = p.mine && can.projects
     ? supabase.from("project_members").select("project_id").eq("organization_id", org).eq("user_id", ctx.user.id)
     : Promise.resolve({ data: [] as { project_id: string }[] });
+
+  const none = Promise.resolve({ data: [], error: null });
+  const [content, production, approvals] = await Promise.all([
+    can.studio && studioWants("content_publishing")
+      ? (() => {
+          let q = supabase.from("content_items").select("id, title, platform, status, publish_date, publish_time, assignee_id, client:clients(name)")
+            .eq("organization_id", org).gte("publish_date", from).lte("publish_date", to).neq("status", "cancelled");
+          if (p.mine) q = q.eq("assignee_id", ctx.user.id);
+          return q.order("publish_date").limit(1000);
+        })()
+      : none,
+    can.studio && (studioWants("photo_session") || studioWants("video_production"))
+      ? (() => {
+          let q = supabase.from("production_jobs").select("id, title, kind, stage, starts_at, ends_at, all_day, location, lead_id, client:clients(name), crew:production_assignments(user_id)")
+            .eq("organization_id", org).neq("stage", "cancelled").gte("starts_at", fromUtc).lt("starts_at", toUtc);
+          if (p.type === "photo_session") q = q.eq("kind", "photography");
+          if (p.type === "video_production") q = q.eq("kind", "videography");
+          return q.order("starts_at").limit(1000);
+        })()
+      : none,
+    can.studio && studioWants("client_approval")
+      ? supabase.from("approval_requests").select("id, title, status, due_date, audience, submitted_by, client:clients(name)")
+          .eq("organization_id", org).eq("status", "pending").gte("due_date", from).lte("due_date", to).limit(1000)
+      : none,
+  ]);
+  for (const r of [content, production, approvals]) if (r.error) throw new Error(`Could not load the calendar: ${r.error.message}`);
 
   const [events, tasks, projects, mine] = await Promise.all([
     can.events
@@ -166,6 +195,40 @@ export async function calendarItems(ctx: SessionContext, p: CalendarParams, even
         href: `/projects/${pr.id}`, kind: "project_due", tone: done ? "success" : pr.end_date < today ? "danger" : "warning", done,
       });
     }
+  }
+
+  type ContentRow = { id: string; title: string; platform: string; status: string; publish_date: string; publish_time: string | null; client: { name: string } | null };
+  for (const c of (content.data ?? []) as unknown as ContentRow[]) {
+    const start = c.publish_time ? Number(c.publish_time.slice(0, 2)) * 60 + Number(c.publish_time.slice(3, 5)) : null;
+    items.push({
+      id: `content-${c.id}`, date: c.publish_date, startMin: start, endMin: start === null ? null : Math.min(start + 30, 24 * 60),
+      title: c.title, subtitle: ["Content publishing", c.client?.name, c.status.replace(/_/g, " ")].filter(Boolean).join(" · "),
+      href: `/studio/content?month=${c.publish_date.slice(0, 7)}&item=${c.id}`, kind: "content_publishing",
+      tone: EVENT_TONE.content_publishing, done: c.status === "published",
+    });
+  }
+
+  type JobRow = { id: string; title: string; kind: string; stage: string; starts_at: string; ends_at: string | null; all_day: boolean; location: string | null; lead_id: string | null; client: { name: string } | null; crew: { user_id: string }[] };
+  for (const j of (production.data ?? []) as unknown as JobRow[]) {
+    if (p.mine && j.lead_id !== ctx.user.id && !j.crew.some((c) => c.user_id === ctx.user.id)) continue;
+    const kind: EventType = j.kind === "videography" ? "video_production" : "photo_session";
+    items.push({
+      id: `job-${j.id}`, date: isoDateInTz(j.starts_at, tz),
+      startMin: j.all_day ? null : minutesInTz(j.starts_at, tz),
+      endMin: j.all_day || !j.ends_at ? null : minutesInTz(j.ends_at, tz),
+      title: j.title, subtitle: [j.kind === "photography" ? "Photo session" : j.kind === "videography" ? "Video shoot" : "Production", j.client?.name, j.location].filter(Boolean).join(" · "),
+      href: `/studio/production/${j.id}`, kind, tone: EVENT_TONE[kind], done: j.stage === "delivered",
+    });
+  }
+
+  type ApprovalDue = { id: string; title: string; due_date: string; audience: string; submitted_by: string | null; client: { name: string } | null };
+  for (const a of (approvals.data ?? []) as unknown as ApprovalDue[]) {
+    if (p.mine && a.submitted_by !== ctx.user.id) continue;
+    items.push({
+      id: `approval-${a.id}`, date: a.due_date, startMin: null, endMin: null,
+      title: `Approval: ${a.title}`, subtitle: [a.audience === "client" ? "Client approval due" : "Internal review due", a.client?.name].filter(Boolean).join(" · "),
+      href: `/studio/approvals/${a.id}`, kind: "client_approval", tone: a.due_date < today ? "danger" : EVENT_TONE.client_approval,
+    });
   }
 
   return { items, events: eventRows, from, to, today, can };

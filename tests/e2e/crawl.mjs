@@ -204,7 +204,7 @@ for (const [who, expectPath, text] of [
   ["nobody", "/onboarding", "Waiting for access"],
 ]) {
   const { ctx, page, log } = await newSession(who);
-  for (const route of ["/dashboard", "/settings/users", "/finance/invoices"]) {
+  for (const route of ["/dashboard", "/settings/users", "/finance/invoices", "/studio/approvals", "/studio/media"]) {
     await page.goto(`${BASE}${route}`, { waitUntil: "networkidle" });
     checks++;
     const final = new URL(page.url()).pathname;
@@ -212,6 +212,14 @@ for (const [who, expectPath, text] of [
   }
   checks++;
   if (!(await page.getByText(text, { exact: false }).count())) problems.push(`[${who}] expected text "${text}"`);
+  if (who === "portal") {
+    for (const route of ["/portal", "/portal/approvals", "/portal/content", "/portal/invoices"]) {
+      const r = await page.goto(`${BASE}${route}`, { waitUntil: "networkidle" });
+      checks++;
+      if (!r || r.status() !== 200) problems.push(`[portal] ${route}: HTTP ${r?.status()}`);
+      else if (new URL(page.url()).pathname !== route) problems.push(`[portal] ${route}: redirected to ${page.url()}`);
+    }
+  }
   for (const l of log) problems.push(`[${who}] ${l}`);
   await ctx.close();
 }
@@ -220,7 +228,7 @@ for (const [who, expectPath, text] of [
 {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  for (const route of [...Object.keys(ALL_ROUTES), "/portal", "/onboarding", "/reset-password"]) {
+  for (const route of [...Object.keys(ALL_ROUTES), "/portal", "/portal/approvals", "/portal/invoices", "/onboarding", "/reset-password"]) {
     await page.goto(`${BASE}${route}`, { waitUntil: "domcontentloaded" });
     checks++;
     if (new URL(page.url()).pathname !== "/login") problems.push(`[anon] ${route} did not redirect to /login`);

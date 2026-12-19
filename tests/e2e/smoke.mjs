@@ -91,7 +91,8 @@ async function login(page, who) {
   await step("users & permissions lists all members and the matrix", async () => {
     await page.goto(`${BASE}/settings/users`);
     await page.getByRole("heading", { name: "Users & Permissions" }).waitFor();
-    assert.equal(await page.locator("tbody").first().locator("tr").count(), 7);
+    assert.equal(await page.locator("tbody").first().locator("tr").count(), 8);
+    await page.getByText("client@demo.muse.test").waitFor();
     await page.getByText("users.manage").waitFor();
   });
   await step("owner adds a member and gets a temporary password", async () => {

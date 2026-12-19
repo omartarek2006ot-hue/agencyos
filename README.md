@@ -4,7 +4,7 @@
 
 AgencyOS is an agency management system: clients, projects and campaigns, tasks, team, creative production, approvals, billing and campaign financial intelligence in one place. The first deployment is for **MUSE — Creating Influence**. The architecture is multi-tenant, so more organizations can be added later without a rebuild.
 
-> **Build status: Phase 3 (Financial Intelligence) complete.** Modules for later phases appear in the navigation with a clear "Scheduled · Phase N" page. None of them pretend to work. See [Roadmap](#roadmap).
+> **Build status: Phase 4 (Creative Studio and client portal) complete.** Modules for later phases appear in the navigation with a clear "Scheduled · Phase N" page. None of them pretend to work. See [Roadmap](#roadmap).
 
 ## Stack
 
@@ -58,7 +58,7 @@ Open http://localhost:3000.
 - **Real setup:** set `ALLOW_PUBLIC_SIGNUP=true`, sign up, and create the MUSE organization on the onboarding screen. You become its owner. Then set `ALLOW_PUBLIC_SIGNUP=false` and add everyone else from **Settings → Users & Permissions**. Only the first organization can be self-created; see [Multi-tenancy](#multi-tenancy).
 - **After bootstrap, also turn off sign-ups in Supabase** (Dashboard → Authentication → Sign In / Providers → *Allow new users to sign up*). `ALLOW_PUBLIC_SIGNUP` only hides the `/signup` page; the Supabase Auth API accepts sign-ups directly unless they are disabled there. Accounts created that way get no organization and see "Waiting for access", but there is no reason to allow them.
 - **Password reset:** add `<NEXT_PUBLIC_APP_URL>/auth/callback` to Authentication → URL Configuration → Redirect URLs, and configure SMTP for production. Users reset passwords from **Forgot your password?** on the login page, and change them under **My profile** (the current password is required).
-- **Demo data:** set `DEMO_USER_PASSWORD` and run `npm run seed:demo`. This creates MUSE with one demo user per role (`owner@demo.muse.test`, `ops@`, `am@`, `cd@`, `designer@`, `photo@`, `finance@`) plus sample clients (with contract and social details), projects and campaigns with teams, milestones, deliverables and discussion, tasks, calendar events with attendees, availability, invoices and payments, plus Phase 3 finance data: exchange rates, billing profiles, campaign plans, revenue (with a refund and a correction), expenses (one voided), and platform-reported delivery figures. **Use it on development projects only.**
+- **Demo data:** set `DEMO_USER_PASSWORD` and run `npm run seed:demo`. This creates MUSE with one demo user per role (`owner@demo.muse.test`, `ops@`, `am@`, `cd@`, `designer@`, `photo@`, `finance@`, and `client@` — a client-portal user for Nile Cosmetics) plus sample clients (with contract and social details), projects and campaigns with teams, milestones, deliverables and discussion, tasks, calendar events with attendees, availability, invoices and payments, plus Phase 3 finance data: exchange rates, billing profiles, campaign plans, revenue (with a refund and a correction), expenses (one voided), and platform-reported delivery figures, plus Phase 4 studio data: a content plan, productions with crew, generated sample images in the `media` bucket, and approval requests in several states (pending, changes requested then resubmitted, approved by the client, internal). **Use it on development projects only.**
 
 If the Supabase variables are missing, the app shows a `/setup` page explaining what to configure.
 
@@ -89,6 +89,7 @@ The service role key is imported only in `src/lib/supabase/admin.ts`, which is m
 | `npm run test:e2e` | Playwright smoke test against a running, freshly demo-seeded app (`BASE_URL`, `DEMO_USER_PASSWORD`). It creates and removes records, so re-seed before running it again. |
 | `npm run test:e2e:ops` | Phase 2 flows: client CRUD, logo upload, files (upload, signed download, delete), projects with milestones, deliverables and discussion, task list/board/calendar (including keyboard drag), team profiles and availability, calendar events, and per-role restrictions. Needs Storage. Re-seed first. |
 | `npm run test:e2e:finance` | Phase 3 flows: revenue (validation, duplicate order references, refunds, history, voids), expenses with corrections, exchange rates, campaign plans and platform figures, invoices (draft → issue → partial payment, overpayment refused, PDF), billing profiles, report previews and PDF/Excel exports, read-only finance for operations managers, and no finance access for designers or signed-out users. Re-seed first. |
+| `npm run test:e2e:creative` | Phase 4 flows: content planning on the calendar, productions with crew and stages, media upload (validation, preview, tags, filters), approval submission, internal notes, the client requesting changes in the portal, revision rounds, approval and its sync to content, portal invoices and PDF, and per-role restrictions. Needs Storage. Re-seed first. |
 | `node tests/e2e/crawl.mjs` | Opens every route (and client, project, task and team detail pages and alternate views) as every role, plus suspended, portal and no-organization users. It checks access against the database permission matrix, the navigation, layout overflow at desktop, tablet and mobile widths, console errors and open redirects. Needs `SUPABASE_SERVICE_ROLE_KEY` to create its fixture users. |
 | `npm run seed:demo` | Demo data (see above) |
 
@@ -138,7 +139,22 @@ Two Supabase Storage buckets are created by migration `0006`:
 | `attachments` | **private** (25 MB per file) | Files on clients, projects and tasks, stored as `{org}/{clients\|projects\|tasks}/{record}/…` | Users with the module's `write` permission. Reading needs the module's `read` permission. Downloads use 60-second signed URLs. |
 | `brand-assets` | **public read** (2 MB, PNG/JPEG/WebP/GIF) | Client logos `{org}/logos/{client}/…` and profile images `{org}/avatars/{user}/…` | Logos: `clients.write`. Profile images: the person themselves, or `team.manage`. |
 
+| `media` | **private** (200 MB per file; images, MP4/MOV/WebM/MPEG video, WAV, PDF) | Media library files `{org}/media/{client}/…` (migration `0008`) | `creative.write`. Staff read with `creative.read`; a portal client can only open files that were sent to them for approval. Previews and downloads use signed URLs. |
+
+The bucket limit is an upper bound: Supabase also has a project-wide upload limit (50 MB by default, set under Storage settings), and the smaller of the two applies. Raise the project limit if the team uploads large video files.
+
 Logos and profile images are public because `<img>` tags can't send auth headers. File names are random UUIDs, so they can't be guessed, but don't upload anything confidential as a logo or avatar. Attachment rows are immutable, their paths are checked against their record, and deleting a client, project or task also removes its files from Storage.
+
+## Modules (Phase 4 — Creative Studio and client portal)
+
+Navigation: **Creative Studio**. Pages need `creative.read` (owner, operations, account managers, creative director, designers, photographers); changes need `creative.write`. Approving or rejecting on the agency's side needs `approvals.review` (owner, operations, account managers, creative director). Finance has no studio access.
+
+- **Content Planner:** monthly calendar and list of posts per client and project, with platform, content type, publish date and time, caption, hashtags, creator, status and published link. Content can't be marked approved by hand; that only happens through an approval.
+- **Production Manager:** photo shoots, video shoots and other jobs with schedule (timed or all-day), location, editing stage (planning → shooting → editing → review → delivered), due date, linked deliverable, lead and crew with roles. Delivery is time-stamped.
+- **Media Library:** upload images and video (type and size checked in the browser and in the database), organised by client and project, with tags, search, filters by type, client and project, previews, file details and signed downloads. File facts are immutable, and files in an open review can't be deleted.
+- **Approvals:** submit files and/or a content item for internal or client review. Each round keeps its files; comments, internal notes (never shown to clients), change requests and rejections (both need an explanation), approvals and withdrawals form an immutable history. Nobody can approve their own submission. Decisions recorded by staff on a client's behalf are marked as such. An approval moves the linked content item and deliverable to approved.
+- **Client portal** (`/portal`, client role only): the client's projects and deliverables, approvals waiting for them (with files and decision buttons), approved and scheduled content, and issued invoices with PDF download. Portal data comes from dedicated functions that return only client-safe columns, so internal notes, budgets and other clients' data never reach it.
+- **Calendar:** a "Creative studio" layer shows publishing dates, shoots and approval due dates.
 
 ## Modules (Phase 3 — Financial Intelligence)
 
@@ -196,7 +212,7 @@ src/
     (auth)/            login, signup, onboarding
     (app)/             authenticated shell: dashboard, settings, module routes
     auth/callback/     email-link code exchange
-    portal/            external client portal (Phase 4)
+    portal/            external client portal
   components/
     ui/                design-system primitives (button, dialog, table, …)
     layout/            sidebar, app shell, navigation config
@@ -225,8 +241,8 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | 1. Foundation | Setup, schema, auth, RBAC and RLS, design system, sidebar, dashboard, Users & Permissions, General settings, Audit logs | ✅ Done |
 | 2. Operations | Clients (CRM), Projects & Campaigns, Tasks (list, Kanban, calendar), Team, Calendar, file storage | ✅ Done |
 | 3. Financial Intelligence | Financial tables, revenue and expense entry, budgets, calculation engine, client and campaign dashboards, invoices UI, reports (PDF/Excel) | ✅ Done |
-| 4. Creative Studio | Content planner, production, media library, approvals, client portal | Next |
-| 5. Automations | Meta, Google Ads and TikTok integrations, sync, attribution, alerts, forecasting | Planned |
+| 4. Creative Studio | Content planner, production, media library, approvals, client portal | ✅ Done |
+| 5. Automations | Meta, Google Ads and TikTok integrations, sync, attribution, alerts, forecasting | Next |
 | 6. AI | Assistant grounded in authorized AgencyOS data | Planned |
 
 ## Notes

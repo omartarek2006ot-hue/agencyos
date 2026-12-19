@@ -86,6 +86,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
               ...(ctx.permissions.has("calendar.read") ? [{ value: "events", label: "Events only" }] : []),
               ...(ctx.permissions.has("tasks.read") ? [{ value: "tasks", label: "Task deadlines" }] : []),
               ...(ctx.permissions.has("projects.read") ? [{ value: "projects", label: "Project dates" }] : []),
+              ...(ctx.permissions.has("creative.read") ? [{ value: "studio", label: "Creative studio" }] : []),
             ]} />
           <FilterSelect label="Event type" param="type" allLabel="All event types" className="sm:w-48"
             options={EVENT_TYPES.map((t) => ({ value: t, label: EVENT_TYPE_LABELS[t] }))} />
