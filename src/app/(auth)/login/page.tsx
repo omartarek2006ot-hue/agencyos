@@ -17,6 +17,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </p>
       )}
       <LoginForm next={next} />
+      <p className="mt-4 text-center text-[13px]">
+        <Link href="/forgot-password" className="text-muted hover:text-gold">
+          Forgot your password?
+        </Link>
+      </p>
       {serverFlags.allowPublicSignup() && (
         <p className="mt-6 text-center text-[13px] text-muted">
           Setting up a new workspace?{" "}

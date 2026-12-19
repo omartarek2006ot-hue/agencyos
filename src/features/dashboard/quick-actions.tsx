@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { callAction } from "@/lib/call-action";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch, type FieldValues, type UseFormReturn, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -90,7 +91,7 @@ function useSubmit<T extends FieldValues>(form: UseFormReturn<T>, action: (v: T)
   const [serverError, setServerError] = React.useState<string | null>(null);
   const submit = form.handleSubmit(async () => {
     setServerError(null);
-    const res = await action(form.getValues());
+    const res = await callAction(() => action(form.getValues()));
     if (!res.ok) {
       setServerError(res.error);
       Object.entries(res.fieldErrors ?? {}).forEach(([k, msgs]) => form.setError(k as Path<T>, { message: msgs[0] }));

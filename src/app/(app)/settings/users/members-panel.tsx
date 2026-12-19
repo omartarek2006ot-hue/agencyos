@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { callAction } from "@/lib/call-action";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { format, parseISO } from "date-fns";
+import { formatInTz } from "@/lib/tz";
 import { Copy, MoreHorizontal, UserPlus, UserX, UserCheck, Trash2, KeyRound } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,9 +36,12 @@ export type MemberRow = {
   profile: { full_name: string; email: string; avatar_url: string | null } | null;
 };
 
+type PendingChange = { member: MemberRow; patch: { role?: AppRole; status?: "active" | "suspended" } };
+
 export function MembersPanel({
-  members, currentUserId, assignable, actorIsOwner, clients, canCreateUsers,
+  members, currentUserId, assignable, actorIsOwner, clients, canCreateUsers, timeZone,
 }: {
+  timeZone: string;
   members: MemberRow[];
   currentUserId: string;
   assignable: AppRole[];
@@ -50,16 +54,19 @@ export function MembersPanel({
   const [credentials, setCredentials] = React.useState<{ email: string; password: string } | null>(null);
   const [removing, setRemoving] = React.useState<MemberRow | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [pending, setPending] = React.useState<PendingChange | null>(null);
 
-  async function change(member: MemberRow, patch: { role?: AppRole; status?: "active" | "suspended" }) {
+  async function change({ member, patch }: PendingChange) {
     setBusy(member.id);
-    const res = await updateMember({ memberId: member.id, ...patch });
+    const res = await callAction(() => updateMember({ memberId: member.id, ...patch }));
     setBusy(null);
     if (res.ok) {
       toast.success(res.message);
       router.refresh();
     } else toast.error(res.error);
   }
+
+  const pendingName = pending?.member.profile?.full_name || pending?.member.profile?.email || "this member";
 
   return (
     <Card>
@@ -110,10 +117,10 @@ export function MembersPanel({
                     ) : (
                       <NativeSelect
                         aria-label={`Role for ${m.profile?.full_name}`}
-                        className="h-8 w-52 text-[13px]"
+                        className="h-8 w-36 text-[13px] sm:w-52"
                         value={m.role}
                         disabled={busy === m.id}
-                        onChange={(e) => change(m, { role: e.target.value as AppRole })}
+                        onChange={(e) => setPending({ member: m, patch: { role: e.target.value as AppRole } })}
                       >
                         {assignable.filter((r) => r !== "client").map((r) => (
                           <option key={r} value={r}>{ROLE_LABELS[r]}</option>
@@ -130,7 +137,7 @@ export function MembersPanel({
                       {humanize(m.status)}
                     </Badge>
                   </TD>
-                  <TD className="tabular hidden text-[13px] text-muted lg:table-cell">{format(parseISO(m.joined_at), "d MMM yyyy")}</TD>
+                  <TD className="tabular hidden text-[13px] text-muted lg:table-cell">{formatInTz(m.joined_at, timeZone, "date")}</TD>
                   <TD className="pr-5">
                     {!isSelf && !(m.role === "owner" && !actorIsOwner) && (
                       <DropdownMenu>
@@ -142,11 +149,11 @@ export function MembersPanel({
                         <DropdownMenuContent align="end">
                           {m.role !== "client" &&
                             (m.status === "active" ? (
-                              <DropdownMenuItem onSelect={() => change(m, { status: "suspended" })}>
+                              <DropdownMenuItem onSelect={() => setPending({ member: m, patch: { status: "suspended" } })}>
                                 <UserX /> Suspend access
                               </DropdownMenuItem>
                             ) : (
-                              <DropdownMenuItem onSelect={() => change(m, { status: "active" })}>
+                              <DropdownMenuItem onSelect={() => setPending({ member: m, patch: { status: "active" } })}>
                                 <UserCheck /> Reactivate
                               </DropdownMenuItem>
                             ))}
@@ -166,6 +173,32 @@ export function MembersPanel({
       </CardContent>
 
       <ConfirmDialog
+        open={!!pending}
+        onOpenChange={(o) => !o && setPending(null)}
+        tone={pending?.patch.status === "suspended" || pending?.patch.role === "owner" ? "danger" : "primary"}
+        title={
+          pending?.patch.role
+            ? `Change ${pendingName}'s role to ${ROLE_LABELS[pending.patch.role]}?`
+            : pending?.patch.status === "suspended"
+              ? `Suspend ${pendingName}?`
+              : `Reactivate ${pendingName}?`
+        }
+        description={
+          pending?.patch.role === "owner"
+            ? "Owners have full control of the organization, including billing, users and settings."
+            : pending?.patch.role
+              ? "Their access changes immediately to match the new role's permissions."
+              : pending?.patch.status === "suspended"
+                ? "They will immediately lose access to all organization data. You can reactivate them later."
+                : "They will regain access with their current role."
+        }
+        confirmLabel={pending?.patch.role ? "Change role" : pending?.patch.status === "suspended" ? "Suspend" : "Reactivate"}
+        onConfirm={async () => {
+          if (pending) await change(pending);
+        }}
+      />
+
+      <ConfirmDialog
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={`Remove ${removing?.profile?.full_name || "member"}?`}
@@ -173,7 +206,7 @@ export function MembersPanel({
         confirmLabel="Remove member"
         onConfirm={async () => {
           if (!removing) return;
-          const res = await removeMember(removing.id);
+          const res = await callAction(() => removeMember(removing.id));
           if (res.ok) {
             toast.success(res.message);
             router.refresh();
@@ -252,7 +285,7 @@ function AddMemberDialog({
 
   const submit = form.handleSubmit(async () => {
     setServerError(null);
-    const res = await addMember(form.getValues());
+    const res = await callAction(() => addMember(form.getValues()));
     if (!res.ok) {
       setServerError(res.error);
       return;

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { callAction } from "@/lib/call-action";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ export function OnboardingForm({ currencies }: { currencies: { code: string; nam
 
   const onSubmit = form.handleSubmit(async (values) => {
     setServerError(null);
-    const res = await createOrganization(values);
+    const res = await callAction(() => createOrganization(values));
     if (res && !res.ok) setServerError(res.error);
   });
 

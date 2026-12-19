@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { requireContext } from "@/lib/auth/context";
 import { resolveDateRange } from "@/lib/date-range";
+import { formatInTz, todayInTz } from "@/lib/tz";
 import { formatMoney, toDecimal } from "@/lib/money";
 import { cn, humanize } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
@@ -30,7 +31,8 @@ export default async function DashboardPage({
   const ctx = await requireContext("dashboard.view");
   const sp = await searchParams;
   const pick = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
-  const range = resolveDateRange({ range: pick("range"), from: pick("from"), to: pick("to") });
+  const tz = ctx.organization.timezone;
+  const range = resolveDateRange({ range: pick("range"), from: pick("from"), to: pick("to") }, todayInTz(tz));
 
   const [{ summary: s, activity }, options] = await Promise.all([getDashboard(ctx, range), getQuickCreateOptions(ctx)]);
   const p = ctx.permissions;
@@ -58,7 +60,7 @@ export default async function DashboardPage({
         }}
       />
 
-      <section aria-label="Key figures" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <section aria-label="Key figures" className="grid grid-cols-2 gap-3 md:grid-cols-4 [&>*]:min-w-0">
         <StatCard label="Active clients" icon={Users} value={s.clients.active} restricted={!p.has("clients.read")}
           hint={`${s.clients.new_in_range} new in range · ${s.clients.total} total`} href="/clients" />
         <StatCard label="Active projects" icon={FolderKanban} value={s.projects.active} restricted={!p.has("projects.read")}
@@ -81,7 +83,7 @@ export default async function DashboardPage({
             : `${s.billing.outstanding_count} open invoices`} href="/finance/invoices" />
       </section>
 
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-3 [&>*]:min-w-0">
         <Card className="xl:col-span-2">
           <CardHeader>
             <div>
@@ -114,17 +116,16 @@ export default async function DashboardPage({
             ) : (
               <ul className="flex flex-col divide-y divide-border">
                 {s.meetings.map((m) => {
-                  const d = parseISO(m.starts_at);
                   return (
                     <li key={m.id} className="flex gap-3 py-2.5 first:pt-0 last:pb-0">
                       <div className="flex w-11 shrink-0 flex-col items-center rounded-md border border-border bg-surface-2 py-1">
-                        <span className="text-[10px] text-muted uppercase">{format(d, "MMM")}</span>
-                        <span className="tabular text-sm leading-tight font-semibold">{format(d, "d")}</span>
+                        <span className="text-[10px] text-muted uppercase">{formatInTz(m.starts_at, tz, "monthShort")}</span>
+                        <span className="tabular text-sm leading-tight font-semibold">{formatInTz(m.starts_at, tz, "day")}</span>
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-[13px] font-medium">{m.title}</p>
                         <p className="truncate text-xs text-muted">
-                          {format(d, "EEE HH:mm")} · {humanize(m.type)}
+                          {m.all_day ? "All day" : formatInTz(m.starts_at, tz, "weekdayTime")} · {humanize(m.type)}
                           {m.client ? ` · ${m.client}` : ""}
                           {m.location ? ` · ${m.location}` : ""}
                         </p>
@@ -138,7 +139,7 @@ export default async function DashboardPage({
         </Card>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-3 [&>*]:min-w-0">
         <Card className="xl:col-span-2">
           <CardHeader>
             <div>

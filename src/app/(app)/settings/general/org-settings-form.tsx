@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { callAction } from "@/lib/call-action";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -27,7 +28,7 @@ export function OrgSettingsForm({
   const tzs = TIMEZONES.includes(defaults.timezone) ? TIMEZONES : [defaults.timezone, ...TIMEZONES];
 
   const submit = form.handleSubmit(async () => {
-    const res = await updateOrganization(form.getValues());
+    const res = await callAction(() => updateOrganization(form.getValues()));
     if (res.ok) {
       toast.success(res.message);
       form.reset(form.getValues());

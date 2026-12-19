@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { callAction } from "@/lib/call-action";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,7 @@ export function LoginForm({ next }: { next?: string }) {
 
   const onSubmit = form.handleSubmit(async (values) => {
     setServerError(null);
-    const res = await signIn(values, next);
+    const res = await callAction(() => signIn(values, next));
     if (res && !res.ok) setServerError(res.error);
   });
 

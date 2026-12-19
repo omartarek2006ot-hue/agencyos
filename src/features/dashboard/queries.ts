@@ -25,7 +25,8 @@ export type DashboardSummary = {
     user_id: string; name: string; avatar_url: string | null; job_title: string | null; available: boolean;
     capacity_hours: string; open: number; in_progress: number; overdue: number; estimated_hours: string;
   }[];
-  meetings: { id: string; title: string; type: string; starts_at: string; ends_at: string | null; location: string | null; client: string | null }[];
+  meetings: { id: string; title: string; type: string; starts_at: string; ends_at: string | null; all_day: boolean; location: string | null; client: string | null }[];
+  timezone: string;
 };
 
 export type ActivityItem = {

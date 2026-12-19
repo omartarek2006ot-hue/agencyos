@@ -45,7 +45,7 @@ export function AppShell({
       <P.Root open={mobileOpen} onOpenChange={setMobileOpen}>
         <P.Portal>
           <P.Overlay className="fixed inset-0 z-40 bg-black/70 lg:hidden" />
-          <P.Content className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border bg-surface lg:hidden">
+          <P.Content aria-describedby={undefined} className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border bg-surface lg:hidden">
             <P.Title className="sr-only">Navigation</P.Title>
             <div className="flex h-14 items-center justify-between border-b border-border px-4">
               <BrandMark orgName={org.name} />

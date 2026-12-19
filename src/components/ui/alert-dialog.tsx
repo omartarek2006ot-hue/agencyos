@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { AlertDialog as P } from "radix-ui";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
@@ -53,6 +54,9 @@ export function ConfirmDialog({
                 try {
                   await onConfirm();
                   setOpen(false);
+                } catch (err) {
+                  console.error(err);
+                  toast.error("Something went wrong. Please try again.");
                 } finally {
                   setPending(false);
                 }

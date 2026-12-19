@@ -15,7 +15,7 @@ export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<H
 
 export function NativeSelect({ className, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <span className={cn("relative block", className?.match(/\bw-\S+/)?.[0])}>
+    <span className={cn("relative block", className?.split(/\s+/).filter((c) => /^(?:[a-z0-9]+:)*(?:w|max-w|min-w)-/.test(c)).join(" "))}>
       <select className={cn(fieldBase, "h-9 appearance-none pr-8", className)} {...props}>
         {children}
       </select>

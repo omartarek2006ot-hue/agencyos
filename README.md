@@ -55,6 +55,8 @@ npm run dev
 ```
 Open http://localhost:3000.
 - **Real setup:** set `ALLOW_PUBLIC_SIGNUP=true`, sign up, and create the MUSE organization on the onboarding screen. You become its owner. Then set `ALLOW_PUBLIC_SIGNUP=false` and add everyone else from **Settings → Users & Permissions**. Only the first organization can be self-created; see [Multi-tenancy](#multi-tenancy).
+- **After bootstrap, also turn off sign-ups in Supabase** (Dashboard → Authentication → Sign In / Providers → *Allow new users to sign up*). `ALLOW_PUBLIC_SIGNUP` only hides the `/signup` page; the Supabase Auth API accepts sign-ups directly unless they are disabled there. Accounts created that way get no organization and see "Waiting for access", but there is no reason to allow them.
+- **Password reset:** add `<NEXT_PUBLIC_APP_URL>/auth/callback` to Authentication → URL Configuration → Redirect URLs, and configure SMTP for production. Users reset passwords from **Forgot your password?** on the login page, and change them under **My profile** (the current password is required).
 - **Demo data:** set `DEMO_USER_PASSWORD` and run `npm run seed:demo`. This creates MUSE with one demo user per role (`owner@demo.muse.test`, `ops@`, `am@`, `cd@`, `designer@`, `photo@`, `finance@`) plus sample clients, projects, tasks, events, invoices and payments. **Use it on development projects only.**
 
 If the Supabase variables are missing, the app shows a `/setup` page explaining what to configure.
@@ -82,18 +84,30 @@ The service role key is imported only in `src/lib/supabase/admin.ts`, which is m
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
 | `npm test` | Vitest unit tests (money, date ranges, permissions, navigation filtering) |
-| `npm run test:db` | RLS and integrity tests. Needs `DATABASE_URL` pointing at a migrated database, e.g. `postgresql://postgres:postgres@127.0.0.1:54322/postgres` for the local CLI stack. Runs in a transaction and rolls back. |
-| `npm run test:e2e` | Playwright smoke test against a running, demo-seeded app (`BASE_URL`, `DEMO_USER_PASSWORD`) |
+| `npm run test:db` | RLS, integrity and security-regression tests (`supabase/tests/*.test.sql`). Needs `DATABASE_URL` pointing at a migrated database, e.g. `postgresql://postgres:postgres@127.0.0.1:54322/postgres` for the local CLI stack. Runs in a transaction and rolls back. |
+| `npm run test:e2e` | Playwright smoke test against a running, freshly demo-seeded app (`BASE_URL`, `DEMO_USER_PASSWORD`). It creates and removes records, so re-seed before running it again. |
+| `node tests/e2e/crawl.mjs` | Opens every route as every role, plus suspended, portal and no-organization users. It checks access against the database permission matrix, the navigation, layout overflow at desktop, tablet and mobile widths, console errors and open redirects. Needs `SUPABASE_SERVICE_ROLE_KEY` to create its fixture users. |
 | `npm run seed:demo` | Demo data (see above) |
 
 ## Security model
 
 - **Row Level Security on every table.** Every organization-owned row has an `organization_id`. Policies call `has_permission(org, 'module.action')`, which joins the caller's active membership to the `role_permissions` matrix. The UI hides what a role can't do, but the database is the enforcement point.
 - **Roles:** Owner/Admin, Operations Manager, Account Manager, Creative Director, Designer/Editor, Photographer/Videographer, Finance Manager, Client. The full matrix is visible in **Users & Permissions**.
-- **Guards in the database:** only `users.manage` can change roles or status, only owners can grant the owner role, and the last active owner can't be demoted or removed. Cross-tenant references are rejected by `enforce_same_org` triggers.
+- **Guards in the database:**
+  - Only `users.manage` can change roles or status.
+  - Only owners can grant, change or remove the owner role.
+  - The last active owner can't be demoted or removed.
+  - A membership's user and organization can never change.
+  - Records can't be moved between organizations.
+  - Cross-tenant references are rejected by `enforce_same_org` triggers.
+  - Profile emails mirror `auth.users` and can't be edited directly.
+  - Internal functions such as `recalculate_invoice` are not callable through the API.
+- **Activity feed is permission-filtered:** each activity carries the permission needed to see it, so a designer never sees invoice or payment events.
+- **Time zones:** dashboard ranges, "today", overdue checks and all displayed times use the organization's time zone (default `Africa/Cairo`).
+- **HTTP hardening:** `next.config.ts` sends `X-Frame-Options: DENY`, `frame-ancestors 'none'`, HSTS, `nosniff`, a strict referrer policy and a permissions policy. Post-login redirects accept same-site paths only.
 - **Audit trail:** a trigger writes every insert, update and delete on core tables to `audit_logs` (old and new row, changed fields, actor). The app can't edit or delete audit rows. A human-readable `activities` feed powers the dashboard.
 - **Financial integrity:**
-  - Invoice totals are computed in the database. Client-submitted totals are ignored.
+  - Invoice totals are computed in the database. Client-submitted totals and statuses are ignored; new invoices always start as drafts, and only valid status transitions are accepted.
   - Issued invoices are locked; cancel and re-issue instead.
   - Payments can't be edited or deleted, only voided with a reason.
   - Overpayments and currency mismatches are rejected.

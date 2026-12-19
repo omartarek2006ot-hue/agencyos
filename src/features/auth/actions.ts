@@ -5,13 +5,15 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { ORG_COOKIE, getAuthState } from "@/lib/auth/context";
+import { safeNextPath } from "@/lib/safe-redirect";
 import { serverFlags } from "@/lib/env";
 import { dbErrorMessage, runAction, type ActionResult } from "@/lib/actions";
-import { organizationSchema, signInSchema, signUpSchema, type OrganizationInput, type SignInInput, type SignUpInput } from "./schema";
+import { createClient as createStatelessClient } from "@supabase/supabase-js";
+import {
+  changePasswordSchema, forgotPasswordSchema, newPasswordSchema, organizationSchema, signInSchema, signUpSchema,
+  type ChangePasswordInput, type ForgotPasswordInput, type NewPasswordInput, type OrganizationInput, type SignInInput, type SignUpInput,
+} from "./schema";
 
-function safeNext(next: unknown): string {
-  return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
-}
 
 export async function signIn(input: SignInInput, next?: string): Promise<ActionResult> {
   const result = await runAction(async () => {
@@ -23,7 +25,7 @@ export async function signIn(input: SignInInput, next?: string): Promise<ActionR
     }
     return { ok: true as const, data: undefined };
   });
-  if (result.ok) redirect(safeNext(next));
+  if (result.ok) redirect(safeNextPath(next));
   return result;
 }
 
@@ -84,4 +86,53 @@ export async function switchOrganization(orgId: string) {
   (await cookies()).set(ORG_COOKIE, orgId, { httpOnly: true, sameSite: "lax", path: "/", secure: process.env.NODE_ENV === "production" });
   revalidatePath("/", "layout");
   redirect("/dashboard");
+}
+
+/** Always reports success so the form cannot be used to discover which emails have accounts. */
+export async function requestPasswordReset(input: ForgotPasswordInput): Promise<ActionResult> {
+  return runAction(async () => {
+    const data = forgotPasswordSchema.parse(input);
+    const supabase = await createClient();
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+    const { error } = await supabase.auth.resetPasswordForEmail(data.email, {
+      redirectTo: `${appUrl}/auth/callback?next=/reset-password`,
+    });
+    if (error) console.error("[password-reset]", error.message);
+    return { ok: true, data: undefined, message: "If an account exists for that email, a reset link is on its way." };
+  });
+}
+
+/** Sets a new password for the signed-in user (after following a recovery link). */
+export async function setNewPassword(input: NewPasswordInput): Promise<ActionResult> {
+  const result = await runAction(async () => {
+    const data = newPasswordSchema.parse(input);
+    const supabase = await createClient();
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) return { ok: false as const, error: "Your reset link has expired. Request a new one." };
+    const { error } = await supabase.auth.updateUser({ password: data.password });
+    if (error) return { ok: false as const, error: error.message };
+    return { ok: true as const, data: undefined };
+  });
+  if (result.ok) redirect("/dashboard");
+  return result;
+}
+
+/** Changes the password of the signed-in user after re-verifying the current one. */
+export async function changePassword(input: ChangePasswordInput): Promise<ActionResult> {
+  return runAction(async () => {
+    const data = changePasswordSchema.parse(input);
+    const supabase = await createClient();
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user?.email) return { ok: false, error: "Your session has expired. Please sign in again." };
+    // Verify the current password on a throwaway client so the user's session is untouched.
+    const verifier = createStatelessClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const check = await verifier.auth.signInWithPassword({ email: auth.user.email, password: data.currentPassword });
+    if (check.error) return { ok: false, error: "Current password is incorrect.", fieldErrors: { currentPassword: ["Current password is incorrect."] } };
+    await verifier.auth.signOut({ scope: "local" });
+    const { error } = await supabase.auth.updateUser({ password: data.password });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, data: undefined, message: "Password updated." };
+  });
 }

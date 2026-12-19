@@ -105,9 +105,26 @@ async function login(page, who) {
     await page.getByRole("button", { name: "Done" }).click();
     await page.getByText("rana@demo.muse.test").waitFor();
   });
-  await step("owner changes a member's role", async () => {
+  await step("role change asks for confirmation and can be cancelled", async () => {
     await page.getByLabel("Role for Rana Magdy").selectOption("photographer");
-    await page.getByText("Member updated.").waitFor();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await page.getByLabel("Role for Rana Magdy").inputValue(), "designer");
+  });
+  await step("owner changes a member's role after confirming", async () => {
+    await page.getByLabel("Role for Rana Magdy").selectOption("photographer");
+    await page.getByRole("button", { name: "Change role" }).click();
+    await page.getByText("Member updated.").first().waitFor();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Role for Rana Magdy"]')?.value === "photographer");
+  });
+  await step("owner suspends and reactivates a member", async () => {
+    await page.getByRole("button", { name: "Actions for Rana Magdy" }).click();
+    await page.getByRole("menuitem", { name: "Suspend access" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Suspend" }).click();
+    await page.getByRole("row", { name: /Rana Magdy/ }).getByText("Suspended").waitFor();
+    await page.getByRole("button", { name: "Actions for Rana Magdy" }).click();
+    await page.getByRole("menuitem", { name: "Reactivate" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Reactivate" }).click();
+    await page.getByRole("row", { name: /Rana Magdy/ }).getByText("Active").waitFor();
   });
   await step("owner removes a member after confirming", async () => {
     await page.getByRole("button", { name: "Actions for Rana Magdy" }).click();
@@ -149,6 +166,50 @@ async function login(page, who) {
   await step("designer is blocked from admin pages", async () => {
     await page.goto(`${BASE}/settings/users`);
     await page.waitForURL(/\/forbidden/);
+  });
+  await ctx.close();
+}
+
+// ---- Password management ------------------------------------------------------
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  const NEW_PASSWORD = "Temporary-Pass-2027";
+  const changePassword = async (current, next) => {
+    await page.goto(`${BASE}/settings/profile`);
+    await page.getByLabel("Current password").fill(current);
+    await page.getByLabel(/^New password/).fill(next);
+    await page.getByLabel("Confirm new password").fill(next);
+    await page.getByRole("button", { name: "Update password" }).click();
+  };
+  await step("forgot password gives a generic answer", async () => {
+    await page.goto(`${BASE}/forgot-password`);
+    await page.getByLabel("Email").fill("nobody-here@demo.muse.test");
+    await page.getByRole("button", { name: "Send reset link" }).click();
+    await page.getByText("If an account exists for that email").waitFor();
+  });
+  await step("photographer signs in", () => login(page, "photo"));
+  await step("weak new password is rejected client-side", async () => {
+    await changePassword(PASSWORD, "short");
+    await page.getByText(/at least 10 characters/).waitFor();
+  });
+  await step("wrong current password is rejected", async () => {
+    await changePassword("Not-the-password-1", NEW_PASSWORD);
+    await page.getByText("Current password is incorrect.").first().waitFor();
+  });
+  await step("password change succeeds and the new password works", async () => {
+    await changePassword(PASSWORD, NEW_PASSWORD);
+    await page.getByText("Password updated.").waitFor();
+    await ctx.clearCookies();
+    await page.goto(`${BASE}/login`);
+    await page.getByLabel("Email").fill("photo@demo.muse.test");
+    await page.getByLabel("Password").fill(NEW_PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.waitForURL(/\/dashboard/, { timeout: 30000 });
+  });
+  await step("password is restored", async () => {
+    await changePassword(NEW_PASSWORD, PASSWORD);
+    await page.getByText("Password updated.").waitFor();
   });
   await ctx.close();
 }

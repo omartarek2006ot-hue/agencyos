@@ -1,6 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { requirePermission, getAuthState, AuthorizationError } from "@/lib/auth/context";
 import { assignableRoles } from "@/lib/auth/permissions";
@@ -73,9 +74,11 @@ export async function updateMember(input: { memberId: string; role?: string; sta
     const data = updateMemberSchema.parse(input);
     if (data.role && !assignableRoles(ctx.role).includes(data.role)) throw new AuthorizationError("Only an owner can grant the owner role.");
     const supabase = await createClient();
-    const { data: target } = await supabase.from("organization_members").select("user_id, role").eq("id", data.memberId).single();
-    if (target?.role === "owner" && ctx.role !== "owner") throw new AuthorizationError("Only an owner can change another owner.");
-    if (data.role === "client" || target?.role === "client") {
+    const { data: target } = await supabase.from("organization_members").select("user_id, role").eq("id", data.memberId).eq("organization_id", ctx.organization.id).maybeSingle();
+    if (!target) return { ok: false, error: "Member not found." };
+    if (target.user_id === ctx.user.id) return { ok: false, error: "You cannot change your own role or access. Ask another owner." };
+    if (target.role === "owner" && ctx.role !== "owner") throw new AuthorizationError("Only an owner can change another owner.");
+    if (data.role === "client" || target.role === "client") {
       return { ok: false, error: "Client portal users are managed separately. Remove and re-add them to change their role." };
     }
     const patch: Record<string, string> = {};
@@ -98,7 +101,8 @@ export async function removeMember(memberId: string): Promise<ActionResult> {
   return runAction(async () => {
     const ctx = await requirePermission("users.manage");
     const supabase = await createClient();
-    const { data: target } = await supabase.from("organization_members").select("user_id, role").eq("id", memberId).single();
+    if (!z.uuid().safeParse(memberId).success) return { ok: false, error: "Member not found." };
+    const { data: target } = await supabase.from("organization_members").select("user_id, role").eq("id", memberId).eq("organization_id", ctx.organization.id).maybeSingle();
     if (!target) return { ok: false, error: "Member not found." };
     if (target.user_id === ctx.user.id) return { ok: false, error: "You cannot remove yourself." };
     if (target.role === "owner" && ctx.role !== "owner") throw new AuthorizationError("Only an owner can remove an owner.");

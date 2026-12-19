@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { callAction } from "@/lib/call-action";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ export function SignUpForm() {
 
   const onSubmit = form.handleSubmit(async (values) => {
     setMessage(null);
-    const res = await signUp(values);
+    const res = await callAction(() => signUp(values));
     if (!res) return;
     if (!res.ok) setMessage({ tone: "error", text: res.error });
     else if (res.data.needsConfirmation) setMessage({ tone: "info", text: "Check your inbox to confirm your email address." });

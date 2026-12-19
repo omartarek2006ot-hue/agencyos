@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { callAction } from "@/lib/call-action";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -16,7 +17,7 @@ export function ProfileForm({ defaults }: { defaults: ProfileInput }) {
   const form = useForm<ProfileInput>({ resolver: zodResolver(profileSchema) as never, defaultValues: defaults });
   const e = form.formState.errors;
   const submit = form.handleSubmit(async () => {
-    const res = await updateProfile(form.getValues());
+    const res = await callAction(() => updateProfile(form.getValues()));
     if (res.ok) {
       toast.success(res.message);
       form.reset(form.getValues());

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { format, parseISO } from "date-fns";
+import { formatInTz } from "@/lib/tz";
 import { ScrollText, ChevronLeft, ChevronRight } from "lucide-react";
 import { requireContext } from "@/lib/auth/context";
 import { createClient } from "@/lib/supabase/server";
@@ -73,10 +73,11 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             </THead>
             <TBody>
               {rows.map((r) => {
-                const label = (r.new_data ?? r.old_data)?.["name"] ?? (r.new_data ?? r.old_data)?.["title"] ?? (r.new_data ?? r.old_data)?.["invoice_number"];
+                const row = r.new_data ?? r.old_data;
+                const label = row?.["name"] ?? row?.["title"] ?? row?.["invoice_number"] ?? (r.table_name === "organization_members" ? humanize(String(row?.["role"] ?? "")) : undefined);
                 return (
                   <TR key={r.id}>
-                    <TD className="tabular pl-5 text-[13px] whitespace-nowrap text-muted">{format(parseISO(r.created_at), "d MMM yyyy HH:mm:ss")}</TD>
+                    <TD className="tabular pl-5 text-[13px] whitespace-nowrap text-muted">{formatInTz(r.created_at, ctx.organization.timezone, "datetimeSeconds")}</TD>
                     <TD className="text-[13px]">{r.actor?.full_name || r.actor?.email || <span className="text-subtle">System</span>}</TD>
                     <TD>
                       <Badge tone={r.action === "INSERT" ? "success" : r.action === "DELETE" ? "danger" : "info"}>{r.action.toLowerCase()}</Badge>

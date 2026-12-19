@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:db": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -f supabase/tests/rls_permissions.test.sql",
+    "test:db": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/rls_permissions.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/security_hardening.test.sql",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "test:e2e": "node tests/e2e/smoke.mjs"
   },

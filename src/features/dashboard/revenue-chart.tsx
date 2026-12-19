@@ -25,12 +25,12 @@ export function RevenueChart({ data, currency }: { data: Point[]; currency: stri
   return (
     <div>
       <div className="mb-2 flex justify-end">
-        <div role="tablist" aria-label="Display" className="inline-flex rounded-md border border-border p-0.5 text-[11px]">
+        <div role="group" aria-label="Display as" className="inline-flex rounded-md border border-border p-0.5 text-[11px]">
           {(["chart", "table"] as const).map((v) => (
             <button
               key={v}
-              role="tab"
-              aria-selected={view === v}
+              type="button"
+              aria-pressed={view === v}
               onClick={() => setView(v)}
               className={`rounded-sm px-2 py-0.5 capitalize ${view === v ? "bg-surface-3 text-foreground" : "text-muted hover:text-foreground"}`}
             >

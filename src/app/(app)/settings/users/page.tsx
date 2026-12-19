@@ -43,6 +43,7 @@ export default async function UsersPage() {
         actorIsOwner={ctx.role === "owner"}
         clients={clients.data ?? []}
         canCreateUsers={hasServiceRole()}
+        timeZone={ctx.organization.timezone}
       />
       <Card>
         <CardHeader>
