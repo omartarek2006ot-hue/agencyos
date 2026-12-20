@@ -4,6 +4,7 @@ import { signOut } from "@/features/auth/actions";
 import { Button } from "@/components/ui/button";
 import { requirePortal } from "@/features/portal/queries";
 import { PortalNav } from "@/features/portal/portal-nav";
+import { NotificationBell } from "@/features/notifications/notification-bell";
 
 export const metadata: Metadata = { title: { template: "%s · Client portal", default: "Client portal" } };
 
@@ -19,6 +20,7 @@ export default async function PortalLayout({ children }: { children: React.React
               <p className="mt-0.5 truncate text-lg font-semibold">{summary.client.name}</p>
             </div>
             <div className="flex items-center gap-3">
+              <NotificationBell />
               <span className="hidden text-xs text-muted sm:inline">{ctx.profile.full_name || ctx.user.email}</span>
               <form action={signOut}>
                 <Button variant="secondary" size="sm" type="submit"><LogOut /> Sign out</Button>

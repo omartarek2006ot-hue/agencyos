@@ -5,7 +5,9 @@
  *  demo users (one per role), clients, projects (team, milestones,
  *  deliverables, discussion), tasks, calendar events, invoices and payments, and
  *  financial intelligence data (rates, budgets, revenue, expenses, adjustments, ad delivery), and the
- *  creative studio (content plan, productions, generated demo images, approvals) with a client portal user.
+ *  creative studio (content plan, productions, generated demo images, approvals) with a client portal user,
+ *  and automations (sample imported conversions with ad touchpoints, attribution settings, evaluated alerts).
+ *  No advertising platform connection is created: those need a real authorization.
  *  Every demo user's email ends in @demo.muse.test.
  *
  *  This is demonstration data ONLY. Do not run against a production project
@@ -431,6 +433,43 @@ async function main() {
     description: "Internal pass before we show Cairo Roastery.", assets: ["Logo direction A", "Logo direction B"],
   });
   await decide(cd, logos, "approved", "Direction A for the client presentation; keep B as the alternative.");
+
+  // ---------------------------------------------------------------------------
+  // Automations (Phase 5). No advertising platform is connected here: a real
+  // connection needs a real authorization, so the demo never fakes one.
+  // Conversions go through the same import function the app uses.
+  // ---------------------------------------------------------------------------
+  const finance = await as("finance");
+  const cairo = (day: Date, hh: number, mm = 0) => { const x = new Date(day); x.setUTCHours(hh - 2, mm, 0, 0); return x.toISOString(); }; // Cairo wall time
+  const conv = (client: string, ref: string, convertedAt: string, value: string, touches: { platform: string; campaign: string; at: string; interaction?: "click" | "view" }[]) =>
+    touches.length
+      ? touches.map((t) => ({ client_id: C[client], order_reference: ref, converted_at: convertedAt, value, currency: "EGP", platform: t.platform, campaign_id: P[t.campaign], touched_at: t.at, interaction: t.interaction ?? "click" }))
+      : [{ client_id: C[client], order_reference: ref, converted_at: convertedAt, value, currency: "EGP" }];
+  const s1 = subDays(today, 13), s2 = subDays(today, 11), s3 = subDays(today, 8), s4 = subDays(today, 5);
+  must(await finance.rpc("commit_import", {
+    p_org: orgId, p_kind: "conversions", p_file_name: "demo-store-orders-sample.csv",
+    p_rows: [
+      // A sample of individual store orders with the ad touches the client's analytics recorded.
+      ...conv("Nile Cosmetics", "NC-ORD-1001", cairo(s1, 20, 15), "1450.00", [{ platform: "meta", campaign: "Summer Glow Launch", at: cairo(s1, 19, 40) }]),
+      ...conv("Nile Cosmetics", "NC-ORD-1002", cairo(s2, 13, 5), "2380.00", [
+        { platform: "meta", campaign: "Summer Glow Launch", at: cairo(subDays(s2, 4), 21, 0), interaction: "view" },
+        { platform: "meta", campaign: "Summer Glow Launch", at: cairo(subDays(s2, 2), 18, 30) },
+        { platform: "tiktok", campaign: "Summer Glow Launch", at: cairo(s2, 12, 50) },
+      ]),
+      ...conv("Nile Cosmetics", "NC-ORD-1003", cairo(s3, 22, 10), "980.00", [{ platform: "tiktok", campaign: "Summer Glow Launch", at: cairo(s3, 21, 55) }]),
+      ...conv("Nile Cosmetics", "NC-ORD-1004", cairo(s3, 11, 0), "3120.00", [
+        { platform: "tiktok", campaign: "Summer Glow Launch", at: cairo(subDays(s3, 3), 20, 0) },
+        { platform: "meta", campaign: "Summer Glow Launch", at: cairo(subDays(s3, 1), 9, 15) },
+      ]),
+      ...conv("Nile Cosmetics", "NC-ORD-1005", cairo(s4, 16, 45), "760.00", []), // no ad touch: stays unattributed
+      ...conv("Nile Cosmetics", "NC-ORD-1006", cairo(s4, 19, 20), "1890.00", [{ platform: "meta", campaign: "Summer Glow Launch", at: cairo(subDays(s4, 20), 19, 0) }]), // outside a 7-day window
+    ],
+  }), "demo conversions");
+  must(await finance.from("attribution_settings").insert([
+    { organization_id: orgId, client_id: null, model: "last_touch", click_window_days: 7, view_window_days: 1, position_first_pct: "40", position_last_pct: "40", notes: "Agency default (demo)." },
+    { organization_id: orgId, client_id: C["Nile Cosmetics"], model: "position_based", click_window_days: 28, view_window_days: 1, position_first_pct: "40", position_last_pct: "40", notes: "Longer consideration for skincare purchases (demo)." },
+  ]).select("id"), "attribution settings");
+  must(await finance.rpc("evaluate_financial_alerts", { p_org: orgId }), "alerts");
 
   console.log("Demo data created. Sign in as owner@demo.muse.test (or ops@, am@, cd@, designer@, photo@, finance@, or client@ for the client portal) with DEMO_USER_PASSWORD.");
 }

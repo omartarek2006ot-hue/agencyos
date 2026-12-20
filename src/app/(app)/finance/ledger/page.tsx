@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Paperclip, Receipt, Wallet } from "lucide-react";
+import { FileUp, Paperclip, Receipt, Wallet } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { requireContext } from "@/lib/auth/context";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
@@ -71,6 +72,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         description="The financial ledger. Entries keep their original currency and a frozen exchange rate; amounts are never overwritten — corrections, refunds and voids are recorded alongside them."
         actions={canWrite ? (
           <>
+            <Button variant="ghost" asChild><Link href="/finance/integrations?tab=imports"><FileUp /> Import file</Link></Button>
             <RecordExpenseButton options={entry} variant="secondary" />
             <RecordRevenueButton options={entry} />
           </>

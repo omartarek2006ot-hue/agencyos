@@ -275,7 +275,7 @@ export async function getBudget(ctx: SessionContext, campaignId: string): Promis
 
 export type PerformanceRow = {
   id: string; platform: string; performance_date: string; source: string; external_campaign_id: string | null;
-  impressions: number; reach: number | null; clicks: number; conversions: string; leads: number; reported_spend: string;
+  impressions: number; reach: number | null; clicks: number; conversions: string | null; leads: number; reported_spend: string;
   reported_conversion_value: string | null; reported_roas: string | null; currency: string; notes: string | null;
 };
 

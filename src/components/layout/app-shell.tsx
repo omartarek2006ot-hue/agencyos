@@ -6,6 +6,7 @@ import { Menu, X } from "lucide-react";
 import { BrandMark, SidebarNav } from "./sidebar";
 import { UserMenu } from "./user-menu";
 import { visibleNavigation } from "./nav-config";
+import { NotificationBell } from "@/features/notifications/notification-bell";
 
 export type ShellUser = { name: string; email: string; avatarUrl: string | null; roleLabel: string };
 export type ShellOrg = { id: string; name: string; tagline: string | null };
@@ -30,8 +31,9 @@ export function AppShell({
     <div className="flex min-h-screen">
       {/* Desktop / tablet sidebar */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-border bg-surface lg:flex">
-        <div className="flex h-14 items-center border-b border-border px-4">
+        <div className="flex h-14 items-center justify-between gap-2 border-b border-border px-4">
           <BrandMark orgName={org.name} tagline={org.tagline} />
+          <NotificationBell allHref="/settings/notifications" />
         </div>
         <div className="flex-1 overflow-y-auto px-3 py-4">
           <SidebarNav sections={sections} />
@@ -74,6 +76,7 @@ export function AppShell({
             <Menu className="size-5" />
           </button>
           <BrandMark orgName={org.name} />
+          <NotificationBell allHref="/settings/notifications" className="ml-auto" />
         </header>
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
       </div>

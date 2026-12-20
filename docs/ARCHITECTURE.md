@@ -59,7 +59,7 @@ Comment and attachment activity is gated by the permission of the record it belo
 
 The aggregates return totals; every ratio (ROI, ROAS, margin, CPM, CPC, CTR, CPA, CPL, conversion rate, AOV, CAC, variance %) is computed in `src/lib/finance/calc.ts` with decimal.js, returning `null` (shown as N/A) for a zero denominator. Totals across campaigns are recomputed from summed amounts, never averaged from per-campaign percentages. Reports (`src/features/finance/report.ts`) build one model that the preview, `PdfWriter` and the OOXML writer all render.
 
-`financial_forecasts` is deferred to Phase 5 together with forecasting.
+`financial_forecasts` was added in Phase 5.
 
 ### Added in Phase 4 (creative studio and portal, migration 0008)
 
@@ -71,8 +71,19 @@ The aggregates return totals; every ratio (ROI, ROAS, margin, CPM, CPC, CTR, CPA
 | Approvals | `approval_requests`, `approval_rounds`, `approval_round_assets`, `approval_decisions`. Rows are written only by SECURITY DEFINER functions (`submit_approval`, `resubmit_approval`, `decide_approval`, `withdraw_approval`); history is immutable. `can_view_approval` / `can_view_media` decide what a portal client may read. |
 | Portal | `portal_client_id`, `portal_summary`, `portal_invoices`, `portal_invoice`, `portal_content`, `portal_request_content`. They work only for the client role, compute overdue status from the organization's date, and return client-safe columns. |
 
-### Planned for Phase 5 (advertising)
-`ad_platform_connections` (tokens encrypted and server-only), `ad_accounts`, `ad_campaign_mappings` (one internal campaign to many external ones, mapped manually), and sync logs. Imports will write to the existing `ad_performance_daily`, which is unique per campaign, platform, date and external campaign ID, with `source = 'import' | 'api'`.
+### Added in Phase 5 (automations, migration 0009)
+
+| Area | Tables and functions |
+|---|---|
+| Connections | `ad_platform_connections` (status, scopes, expiry, last error), `ad_platform_tokens` (AES-256-GCM ciphertext; no grants to `anon` or `authenticated`, read only by the server with the service role), `ad_oauth_states` (single use, short-lived), `ad_accounts` (selection and client), `ad_external_campaigns`, `ad_campaign_mappings` (manual; external ID unique per account; deleting one removes its API rows). |
+| Sync | `ad_sync_runs` (kind, trigger, range, counts, attempt, `retryable`, `next_retry_at`, `retry_of`) and `ad_sync_logs`. API rows go to the existing `ad_performance_daily` with `source = 'api'`; `ad_performance_effective` makes API rows supersede manual or imported rows for the same campaign-day. `conversions` is nullable, because "not reported" is not 0. |
+| Imports | `import_batches` (kind, file name, SHA-256, counts, who and when) and `commit_import`, which validates again in the database, skips existing rows and never updates them. |
+| Attribution | `conversion_events` (one per order), `conversion_touchpoints`, `attribution_settings` (per client or organization default), `attribution_by_campaign` (last, first and position-based allocation in SQL with NUMERIC), `platform_reported_by_campaign` (per platform, never summed across platforms). Recording a sale links it to its conversion event. |
+| Alerts | `financial_alert_rules`, `financial_alerts` (open → acknowledged/resolved, one open alert per subject), `evaluate_financial_alerts`, `alert_delivery_settings`, and `org_secrets` (the encrypted webhook URL). |
+| Notifications | `notifications`, `notification_preferences`, `notify` (internal), triggers on tasks, approvals and payments, `run_scheduled_notifications` (scheduler only). |
+| Forecasts | `financial_forecasts` and `financial_forecast_lines` (immutable snapshots saved through `save_forecast`). Projections are computed in `src/lib/finance/forecast.ts` with decimal.js; the server recomputes before saving and never trusts client figures. |
+
+Server code: `src/lib/integrations/*` (OAuth, HTTP with error classification, per-platform normalizers, the sync engine and the scheduler), `src/app/api/integrations/[platform]/{connect,callback}`, `src/app/api/cron/automations`, and `src/lib/imports/*` (CSV/XLSX parsing and validation). All of it is `server-only`; no platform credential or token ever reaches the browser.
 
 ## Roles → permissions
 Defined in `20261219000001_foundation.sql`. Summary:

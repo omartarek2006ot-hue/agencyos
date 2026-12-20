@@ -139,8 +139,8 @@ async function login(page, who) {
     await page.getByText("Pyramid Telecom").first().waitFor();
   });
   await step("placeholder modules are clearly labelled", async () => {
-    await page.goto(`${BASE}/finance/forecasting`);
-    await page.getByText("Scheduled · Phase 5").waitFor();
+    await page.goto(`${BASE}/ai`);
+    await page.getByText("Scheduled · Phase 6").waitFor();
   });
   await step("no client-side runtime errors", async () => assert.deepEqual(errors, []));
   await ctx.close();

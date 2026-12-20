@@ -4,7 +4,7 @@
 
 AgencyOS is an agency management system: clients, projects and campaigns, tasks, team, creative production, approvals, billing and campaign financial intelligence in one place. The first deployment is for **MUSE — Creating Influence**. The architecture is multi-tenant, so more organizations can be added later without a rebuild.
 
-> **Build status: Phase 4 (Creative Studio and client portal) complete.** Modules for later phases appear in the navigation with a clear "Scheduled · Phase N" page. None of them pretend to work. See [Roadmap](#roadmap).
+> **Build status: Phase 5 (Automations) complete.** Modules for later phases appear in the navigation with a clear "Scheduled · Phase N" page. None of them pretend to work. See [Roadmap](#roadmap).
 
 ## Stack
 
@@ -74,6 +74,12 @@ Documented in [`.env.example`](.env.example).
 | `SUPABASE_SERVICE_ROLE_KEY` | **server only** | Creating users in Users & Permissions, and the seed script |
 | `ALLOW_PUBLIC_SIGNUP` | server | Enables `/signup` (bootstrap only) |
 | `DEMO_USER_PASSWORD` | seed script | Password for demo users |
+| `INTEGRATIONS_ENCRYPTION_KEY` | **server only** | 32 random bytes (base64). Encrypts stored OAuth tokens and the alert webhook URL (AES-256-GCM). |
+| `CRON_SECRET` | **server only** | Bearer secret for `/api/cron/automations` |
+| `META_APP_ID`, `META_APP_SECRET` | **server only** | Meta Marketing API app |
+| `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | **server only** | Google Ads API OAuth client and developer token |
+| `TIKTOK_APP_ID`, `TIKTOK_APP_SECRET` | **server only** | TikTok API for Business app |
+| `INTEGRATIONS_TEST_API_BASE` | tests only | Sends platform calls to the local simulator. Never set in a real deployment. |
 
 The service role key is imported only in `src/lib/supabase/admin.ts`, which is marked `server-only`. It is used only after an explicit permission check.
 
@@ -90,6 +96,7 @@ The service role key is imported only in `src/lib/supabase/admin.ts`, which is m
 | `npm run test:e2e:ops` | Phase 2 flows: client CRUD, logo upload, files (upload, signed download, delete), projects with milestones, deliverables and discussion, task list/board/calendar (including keyboard drag), team profiles and availability, calendar events, and per-role restrictions. Needs Storage. Re-seed first. |
 | `npm run test:e2e:finance` | Phase 3 flows: revenue (validation, duplicate order references, refunds, history, voids), expenses with corrections, exchange rates, campaign plans and platform figures, invoices (draft → issue → partial payment, overpayment refused, PDF), billing profiles, report previews and PDF/Excel exports, read-only finance for operations managers, and no finance access for designers or signed-out users. Re-seed first. |
 | `npm run test:e2e:creative` | Phase 4 flows: content planning on the calendar, productions with crew and stages, media upload (validation, preview, tags, filters), approval submission, internal notes, the client requesting changes in the portal, revision rounds, approval and its sync to content, portal invoices and PDF, and per-role restrictions. Needs Storage. Re-seed first. |
+| `npm run test:e2e:automations` | Phase 5 flows against the local ad-platform simulator (`node tests/e2e/fake-ad-platforms.mjs`; the app must run with `INTEGRATIONS_TEST_API_BASE=http://127.0.0.1:4010`): OAuth connect for all three platforms, forged callbacks, encrypted token storage, account selection, campaign mapping with duplicate names, sync without duplicates, history refresh with restated figures, rate limits with automatic retry through the cron endpoint, expired tokens, unmapping and disconnecting, CSV import preview, errors and repeats, attribution, alert rules, webhook delivery, notifications, forecast snapshots and per-role restrictions. Needs `CRON_SECRET` and `DATABASE_URL`. Re-seed first. |
 | `node tests/e2e/crawl.mjs` | Opens every route (and client, project, task and team detail pages and alternate views) as every role, plus suspended, portal and no-organization users. It checks access against the database permission matrix, the navigation, layout overflow at desktop, tablet and mobile widths, console errors and open redirects. Needs `SUPABASE_SERVICE_ROLE_KEY` to create its fixture users. |
 | `npm run seed:demo` | Demo data (see above) |
 
@@ -145,6 +152,21 @@ The bucket limit is an upper bound: Supabase also has a project-wide upload limi
 
 Logos and profile images are public because `<img>` tags can't send auth headers. File names are random UUIDs, so they can't be guessed, but don't upload anything confidential as a logo or avatar. Attachment rows are immutable, their paths are checked against their record, and deleting a client, project or task also removes its files from Storage.
 
+## Modules (Phase 5 — Automations)
+
+> **What has and hasn't been verified.** The Meta, Google Ads and TikTok connectors follow each platform's published OAuth and reporting APIs, and pass end to end against a local simulator that reproduces those request and response shapes, including errors. **They have not been run against the live platform APIs**, because that needs real app credentials and, for Google Ads, an approved developer token, and for Meta and TikTok, app review. Until you add your own credentials and complete a real connection, AgencyOS shows each platform as "Not configured" or "Not connected". It never shows a platform as connected without a stored, working authorization. Expect to fix small differences the first time you connect each live platform.
+
+- **Platform connections** (Settings → Integrations, `integrations.manage`: owner, finance manager): an OAuth connection per platform, with a random state stored hashed in the database, tied to the user who started it, checked against an HttpOnly cookie, single use and valid for 10 minutes. Tokens are encrypted with `INTEGRATIONS_ENCRYPTION_KEY` and stored in a table that no browser-facing role can read. Accounts are discovered after connecting, including Google Ads accounts under a manager account. You choose which accounts sync and which client each belongs to. The page shows a server checklist with the names (never the values) of missing environment variables, plus the redirect URI to register. Expired or revoked logins are detected and show **Reconnect**. **Disconnect** deletes the token and keeps the data already imported.
+- **Campaign mapping** (Finance → Ad platforms): platform campaigns are listed by their ID. Names are never treated as unique: two platform campaigns with the same name stay separate rows, and nothing is mapped automatically. Only campaigns of the account's client can be chosen. Only mapped campaigns import data. Unmapping removes the data imported through that mapping.
+- **Sync:** a daily import of the last 7 days (to catch late attribution) for every selected account, manual "Sync last 7 days", "Refresh history…" for a date range, and "Refresh campaigns". Rows are keyed by campaign, platform, date and external campaign ID, so re-syncing updates restated figures instead of adding duplicates. Each run records rows new, updated, unchanged and skipped, plus a log. Rate limits and server errors retry automatically after 5, 30 and 120 minutes (3 attempts). Login errors are not retried; they mark the connection instead. When API figures exist for a campaign-day, manual or imported rows for that day are kept but not counted.
+- **Scheduler:** call `GET` or `POST /api/cron/automations` with `Authorization: Bearer $CRON_SECRET` every hour (e.g. Vercel Cron or any scheduler). It runs the daily syncs that are due, due retries, alert checks, alert delivery and scheduled notifications.
+- **File imports** (Finance → Ad platforms → Imports, `finance.write`): CSV, TSV or Excel `.xlsx` for sales, expenses, ad performance and conversions (up to 5 MB and 5,000 rows), with a downloadable template per type. Column names are matched by common aliases. Every row is checked and previewed before anything is saved. Dates must be unambiguous (`YYYY-MM-DD`; `05/12/2026` is refused). Clients and campaigns must match by ID or exact name, and an ambiguous name is an error, not a guess. Foreign currencies need an exchange rate on or before the row's date. Any error blocks the whole import. Sales and conversions whose order reference is already recorded, and ad performance for a campaign-day already recorded, are skipped, never overwritten (expenses have no natural key, so only repeats within the file are caught). A file identical to an earlier import needs explicit confirmation. Imported sales are recorded as unverified.
+- **Attribution:** three sources are kept separate and side by side: what each platform reports (never added across platforms, because their claims overlap), what AgencyOS attributes from recorded sales and their touchpoints, and what the client reported and verified. Models: last touch, first touch and position based (shares configurable), with click and view windows, set per client or as the organization's default. Sales with no qualifying touchpoint are shown as "Not attributed", so the attributed total always equals recorded sales. The platform-claim-to-sales ratio flags over-claiming.
+- **Financial alerts** (Finance → Financial Alerts): budget warnings and overruns, low ROAS, negative profit, overdue invoices, unverified revenue, platform over-claiming, sync failures and expiring logins. Each rule has a threshold and can be switched off. Alerts open, resolve automatically when their condition clears, and can be acknowledged. Optional delivery to a webhook (a public HTTPS URL; private and internal addresses are refused). The URL is stored encrypted.
+- **Notifications:** an in-app bell (also in the client portal) for task assignments, approvals, payments and alerts, with mark-read, clear, and per-kind preferences in Settings → Notifications.
+- **Forecasting** (Finance → Forecasting): a revenue, profit, ad spend or other metric forecast from monthly history (linear trend or average, 3–24 months of history, a 1–12 month horizon, an optional growth adjustment). It shows a likely range and is refused with fewer than 3 months of data. It also shows invoices due by month and campaign budget pacing. Snapshots can be saved and later compared with actual results. Forecasts are labelled as estimates, never as figures.
+- **Demo data:** the seed adds an imported sample of store orders with touchpoints, attribution settings and evaluated alerts. It creates **no** platform connections, because those need real authorization.
+
 ## Modules (Phase 4 — Creative Studio and client portal)
 
 Navigation: **Creative Studio**. Pages need `creative.read` (owner, operations, account managers, creative director, designers, photographers); changes need `creative.write`. Approving or rejecting on the agency's side needs `approvals.review` (owner, operations, account managers, creative director). Finance has no studio access.
@@ -187,7 +209,7 @@ Navigation: **Financial Intelligence**. Pages need `finance.read`; invoices need
   - Agency-wide, client or campaign reports for any date range.
   - One report model feeds the on-screen preview, the **PDF** and the **Excel** file (`/finance/reports/export`), so they always agree.
   - Excel files carry real numeric cells written from exact decimals, with a summary sheet and one sheet per table.
-- **Not in Phase 3 (scheduled for Phase 5):** forecasting, advertising-platform connections (Meta, Google, TikTok), automatic imports, attribution models and automated alert delivery. Their pages say so. The PDF fonts are the PDF standard set, so Arabic text in names or descriptions prints as "?" in PDFs; Excel files keep it intact.
+- Forecasting, platform connections, imports, attribution and alert delivery were added in Phase 5 (above). The PDF fonts are the PDF standard set, so Arabic text in names or descriptions prints as "?" in PDFs; Excel files keep it intact.
 
 ## Modules (Phase 2)
 
@@ -242,8 +264,8 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | 2. Operations | Clients (CRM), Projects & Campaigns, Tasks (list, Kanban, calendar), Team, Calendar, file storage | ✅ Done |
 | 3. Financial Intelligence | Financial tables, revenue and expense entry, budgets, calculation engine, client and campaign dashboards, invoices UI, reports (PDF/Excel) | ✅ Done |
 | 4. Creative Studio | Content planner, production, media library, approvals, client portal | ✅ Done |
-| 5. Automations | Meta, Google Ads and TikTok integrations, sync, attribution, alerts, forecasting | Next |
-| 6. AI | Assistant grounded in authorized AgencyOS data | Planned |
+| 5. Automations | Meta, Google Ads and TikTok integrations, sync, file imports, attribution, alerts, notifications, forecasting | ✅ Done (connectors verified against a local simulator only) |
+| 6. AI | Assistant grounded in authorized AgencyOS data | Next |
 
 ## Notes
 - The shadcn/ui CLI wasn't used. The components in `src/components/ui` follow shadcn's pattern (Radix, `cva`, `cn`) and are owned in-repo.

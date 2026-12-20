@@ -45,6 +45,7 @@ export const NAVIGATION: NavSection[] = [
           { label: "Revenue & Expenses", href: "/finance/ledger", permission: "finance.read" },
           { label: "Invoices & Payments", href: "/finance/invoices", permission: "invoices.read" },
           { label: "Forecasting", href: "/finance/forecasting", permission: "finance.read" },
+          { label: "Financial Alerts", href: "/finance/alerts", permission: "finance.read" },
           { label: "Advertising Integrations", href: "/finance/integrations", permission: "finance.read" },
           { label: "Financial Reports", href: "/finance/reports", permission: "finance.read" },
         ],

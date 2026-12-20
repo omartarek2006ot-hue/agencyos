@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/auth/", "/setup"];
+// /api/cron/ authenticates with CRON_SECRET instead of a session.
+const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/auth/", "/setup", "/api/cron/"];
 
 /** Refreshes the Supabase session cookie and guards private routes. */
 export async function updateSession(request: NextRequest) {

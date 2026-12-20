@@ -15,6 +15,7 @@ import { FinanceFilterBar } from "@/features/finance/finance-filters";
 import { BreakdownChart, ExpectedActualChart, TrendChart } from "@/features/finance/charts";
 import { AlertList, CampaignTable, Kpi, PlatformNotice, SectionHeading, campaignAlerts, rangePhrase, type Alert } from "@/features/finance/dashboard-parts";
 import { SourceNote } from "@/features/finance/badges";
+import { countOpenAlerts } from "@/features/alerts/queries";
 import { CATEGORY_LABEL } from "@/features/finance/schema";
 
 export const metadata: Metadata = { title: "Financial Overview" };
@@ -31,6 +32,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     getAgencySummary(ctx, f),
     getExpenseBreakdown(ctx, f),
   ]);
+  const openAlerts = await countOpenAlerts(ctx);
 
   const rows = rollup.map((row) => ({ row, m: campaignMetrics(row) }));
   const total = sumCampaigns(rollup);
@@ -97,6 +99,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
                 <CardTitle>Alerts</CardTitle>
                 <CardDescription>Overdue invoices, budget and profit warnings, unverified sales.</CardDescription>
               </div>
+              <Link href="/finance/alerts" className="shrink-0 text-[13px] text-gold hover:underline">
+                {openAlerts ? `${openAlerts} open · ` : ""}All alerts
+              </Link>
             </CardHeader>
             <CardContent className="max-h-80 overflow-y-auto"><AlertList alerts={alerts} /></CardContent>
           </Card>

@@ -10,12 +10,13 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:db": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/rls_permissions.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/security_hardening.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/operations_phase2.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/financial_phase3.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/creative_phase4.test.sql",
+    "test:db": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/rls_permissions.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/security_hardening.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/operations_phase2.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/financial_phase3.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/creative_phase4.test.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -q -o /dev/null -f supabase/tests/automations_phase5.test.sql",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "test:e2e": "node tests/e2e/smoke.mjs",
     "test:e2e:ops": "node tests/e2e/operations.mjs",
     "test:e2e:finance": "node tests/e2e/finance.mjs",
-    "test:e2e:creative": "node tests/e2e/creative.mjs"
+    "test:e2e:creative": "node tests/e2e/creative.mjs",
+    "test:e2e:automations": "node tests/e2e/automations.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

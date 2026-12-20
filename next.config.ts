@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   // are rendered dynamically on every request. Cache Components is left off.
   poweredByHeader: false,
   devIndicators: { position: "bottom-right" },
+  // CSV / Excel imports are posted to a server action (files up to 5 MB).
+  experimental: { serverActions: { bodySizeLimit: "6mb" } },
   turbopack: {
     rules: {
       "*.css": {

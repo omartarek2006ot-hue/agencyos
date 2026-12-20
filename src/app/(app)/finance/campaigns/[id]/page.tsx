@@ -263,7 +263,7 @@ export default async function CampaignFinancePage({ params, searchParams }: { pa
                     </TD>
                     <TD className="tabular text-right text-[13px]">{fmtCount(r.impressions)}</TD>
                     <TD className="tabular text-right text-[13px]">{fmtCount(r.clicks)}</TD>
-                    <TD className="tabular hidden text-right text-[13px] md:table-cell">{fmtCount(r.conversions)}</TD>
+                    <TD className="tabular hidden text-right text-[13px] md:table-cell">{r.conversions === null ? <span className="text-subtle" title="Not reported by the platform">—</span> : fmtCount(r.conversions)}</TD>
                     <TD className="tabular hidden text-right text-[13px] md:table-cell">{fmtCount(r.leads)}</TD>
                     <TD className="tabular text-right text-[13px]">{formatMoney(r.reported_spend, r.currency)}</TD>
                     <TD className="tabular hidden text-right text-[13px] text-muted lg:table-cell">{r.reported_roas ? `${toDecimal(r.reported_roas).toFixed(2)}×` : "—"}</TD>
