@@ -102,6 +102,10 @@ Server code (`server-only`):
 
 The browser sends only the question and the conversation ID.
 
+### Migration 0011 (explicit API-role grants)
+
+Newer Supabase projects no longer grant `anon`, `authenticated` and `service_role` access to new objects in `public` automatically. Migration 0011 grants exactly the privileges the test suites run against, generated from a database built with the classic defaults. On a classic project it changes nothing. It also restores the classic default privileges for later migrations. Row-level security is unchanged and still applies to every table.
+
 ## Roles → permissions
 Defined in `20261219000001_foundation.sql`. Summary:
 - **Owner:** everything.

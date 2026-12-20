@@ -43,7 +43,7 @@ The project ref is the part of the Project URL before `.supabase.co`.
 npx supabase db push
 ```
 
-It lists the ten migrations and asks for confirmation. If one fails, nothing after it is applied. Copy the error and fix it before going on.
+It lists the migrations and asks for confirmation. If one fails, nothing after it is applied. Copy the error and fix it before going on.
 
 ## 3. Deploy to Vercel
 
