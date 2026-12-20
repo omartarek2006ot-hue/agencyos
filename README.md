@@ -80,6 +80,9 @@ Documented in [`.env.example`](.env.example).
 | `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | **server only** | Google Ads API OAuth client and developer token |
 | `TIKTOK_APP_ID`, `TIKTOK_APP_SECRET` | **server only** | TikTok API for Business app |
 | `INTEGRATIONS_TEST_API_BASE` | tests only | Sends platform calls to the local simulator. Never set in a real deployment. |
+| `ANTHROPIC_API_KEY` | **server only** | Claude API key for the AI assistant. Without it, `/ai` shows setup steps instead of the chat. |
+| `AI_MODEL`, `AI_EFFORT`, `AI_DAILY_MESSAGE_LIMIT` | server | Optional. Defaults: `claude-opus-5-5`, `medium`, 100 questions per person per 24 hours. |
+| `ANTHROPIC_BASE_URL` | tests only | Points the assistant at the local stand-in API. Leave unset in a real deployment; when it points anywhere but `api.anthropic.com`, `/ai` shows a "Custom API endpoint" badge. |
 
 The service role key is imported only in `src/lib/supabase/admin.ts`, which is marked `server-only`. It is used only after an explicit permission check.
 
@@ -90,13 +93,14 @@ The service role key is imported only in `src/lib/supabase/admin.ts`, which is m
 | `npm run dev` / `build` / `start` | Next.js |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
-| `npm test` | Vitest unit tests (money, financial formulas and N/A handling, date ranges, permissions, navigation filtering, the Excel writer) |
+| `npm test` | Vitest unit tests (money, financial formulas and N/A handling, date ranges, permissions, navigation filtering, the Excel writer, imports, connectors, forecasts, the AI figure check and tool permissions) |
 | `npm run test:db` | RLS, integrity and security-regression tests (`supabase/tests/*.test.sql`). Needs `DATABASE_URL` pointing at a migrated database, e.g. `postgresql://postgres:postgres@127.0.0.1:54322/postgres` for the local CLI stack. Runs in a transaction and rolls back. |
 | `npm run test:e2e` | Playwright smoke test against a running, freshly demo-seeded app (`BASE_URL`, `DEMO_USER_PASSWORD`). It creates and removes records, so re-seed before running it again. |
 | `npm run test:e2e:ops` | Phase 2 flows: client CRUD, logo upload, files (upload, signed download, delete), projects with milestones, deliverables and discussion, task list/board/calendar (including keyboard drag), team profiles and availability, calendar events, and per-role restrictions. Needs Storage. Re-seed first. |
 | `npm run test:e2e:finance` | Phase 3 flows: revenue (validation, duplicate order references, refunds, history, voids), expenses with corrections, exchange rates, campaign plans and platform figures, invoices (draft → issue → partial payment, overpayment refused, PDF), billing profiles, report previews and PDF/Excel exports, read-only finance for operations managers, and no finance access for designers or signed-out users. Re-seed first. |
 | `npm run test:e2e:creative` | Phase 4 flows: content planning on the calendar, productions with crew and stages, media upload (validation, preview, tags, filters), approval submission, internal notes, the client requesting changes in the portal, revision rounds, approval and its sync to content, portal invoices and PDF, and per-role restrictions. Needs Storage. Re-seed first. |
 | `npm run test:e2e:automations` | Phase 5 flows against the local ad-platform simulator (`node tests/e2e/fake-ad-platforms.mjs`; the app must run with `INTEGRATIONS_TEST_API_BASE=http://127.0.0.1:4010`): OAuth connect for all three platforms, forged callbacks, encrypted token storage, account selection, campaign mapping with duplicate names, sync without duplicates, history refresh with restated figures, rate limits with automatic retry through the cron endpoint, expired tokens, unmapping and disconnecting, CSV import preview, errors and repeats, attribution, alert rules, webhook delivery, notifications, forecast snapshots and per-role restrictions. Needs `CRON_SECRET` and `DATABASE_URL`. Re-seed first. |
+| `npm run test:e2e:ai` | Phase 6 flows against the local stand-in for the Anthropic API (`node tests/e2e/fake-anthropic.mjs`; start the app with `ANTHROPIC_API_KEY` set to any value and `ANTHROPIC_BASE_URL=http://127.0.0.1:4020` exported in the shell): questions answered from tools with sources, request settings (model, adaptive thinking, effort, refusal fallbacks), multi-turn replay, the figure check, refusals, API key and overload errors, Stop, brief and report drafting, rename and delete, privacy between members, usage totals, the API route's guards, and roles without finance access or without the assistant. Needs `DATABASE_URL`. Re-seed first. |
 | `node tests/e2e/crawl.mjs` | Opens every route (and client, project, task and team detail pages and alternate views) as every role, plus suspended, portal and no-organization users. It checks access against the database permission matrix, the navigation, layout overflow at desktop, tablet and mobile widths, console errors and open redirects. Needs `SUPABASE_SERVICE_ROLE_KEY` to create its fixture users. |
 | `npm run seed:demo` | Demo data (see above) |
 
@@ -151,6 +155,22 @@ Two Supabase Storage buckets are created by migration `0006`:
 The bucket limit is an upper bound: Supabase also has a project-wide upload limit (50 MB by default, set under Storage settings), and the smaller of the two applies. Raise the project limit if the team uploads large video files.
 
 Logos and profile images are public because `<img>` tags can't send auth headers. File names are random UUIDs, so they can't be guessed, but don't upload anything confidential as a logo or avatar. Attachment rows are immutable, their paths are checked against their record, and deleting a client, project or task also removes its files from Storage.
+
+## Modules (Phase 6 — AI Assistant)
+
+> **What has and hasn't been verified.** The assistant uses the official Anthropic TypeScript SDK and was tested end to end against a local stand-in for the Claude API that speaks the same streaming protocol (`tests/e2e/fake-anthropic.mjs`). **It has not been run against the live Claude API**, because no API key was available while building it. The stand-in checks the app's side: tool calls, permissions, storage, errors and the figure check. It cannot show how good the real model's answers are. Add `ANTHROPIC_API_KEY`, then ask a few questions whose answers you already know before relying on it.
+
+- **Where:** Intelligence → AI Assistant (`/ai`), for roles with `ai.use`: owner, operations manager, account manager, creative director, finance manager. Designers, photographers and clients have no access. **Ask AI** links on client and campaign financial pages and on Team open the assistant with a question filled in.
+- **What it does:** answers questions about clients, projects, campaign profitability, budgets and pacing, invoices, financial alerts, forecasts, team workload, overdue tasks, the content pipeline and which ad platforms are actually connected; identifies loss-making or over-budget campaigns and suggests improvements; drafts **campaign briefs** (from a project's details, team, deliverables, budget and results, with missing sections marked "To be completed") and **client performance reports** for a chosen period. Answers can be copied or downloaded as Markdown.
+- **Grounded in your data, with your permissions:** the model has no database access. It can only call 13 read-only tools (`src/lib/ai/tools.ts`) that run on the server, inside the signed-in user's own session, so row-level security applies to every query. Each tool needs a permission: a creative director's assistant is never offered the finance tools, and every call is checked again before it runs. Money comes from the same decimal calculation engine as the finance pages, as strings in the base currency, with **N/A** where a denominator is zero. Platform-reported values stay separate from recorded sales. Integration status comes only from stored, working connections.
+- **Figure check:** after each answer, every amount, percentage, multiple and large number is matched against the data the tools returned and the user's own question. Anything that doesn't match is listed under the answer as **"Not found in AgencyOS data"**, so a calculated or made-up figure is visible rather than trusted. This is a heuristic safety net, not a proof.
+- **Sources:** each answer lists the data it read ("Based on: …"), with links to the matching pages.
+- **Privacy:** conversations are private to the person who had them. Messages are written only by the server, can't be edited, and are hidden if the person's role loses `ai.use`. Owners see usage counts and tokens per person under AI Assistant → Usage (`/ai/usage`), never the conversations. Conversations can be renamed and deleted.
+- **Limits and errors:** questions up to 4,000 characters; a rolling daily limit per person (`AI_DAILY_MESSAGE_LIMIT`); up to 10 tool rounds per answer. API key problems, rate limits, overloads, refusals and length limits each show a clear message and keep the question so it can be retried. **Stop** ends an answer; a stopped or failed answer is not replayed into later turns.
+- **Model settings:** `claude-opus-5-5` with adaptive thinking and effort `medium` (change with `AI_MODEL` and `AI_EFFORT`), streamed responses and prompt caching (a stable system prompt first, then a small per-request block with the organization, currency, time zone and date).
+- **Refusal fallbacks are enabled.** Requests send `fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta, so if the model's safety classifier declines a request, the API retries it on a fallback model it chooses. To turn this off, remove `betas` and `fallbacks` from the request in `src/lib/ai/assistant.ts`; a declined request then shows "The assistant declined to answer this request."
+- **Why the Messages API and not Managed Agents:** the tools must run inside the user's own authenticated request so that database security applies, no sandbox or file system is needed, and agency financial data doesn't need to live in a hosted agent session. Anthropic's Managed Agents (a hosted agent loop) would be an option if the assistant later needs long-running background work.
+- **Setup:** create an API key in the Claude Console and set `ANTHROPIC_API_KEY` on the server (it is never sent to the browser). `SUPABASE_SERVICE_ROLE_KEY` is also required, because only the server may write messages. On a developer machine, `ant auth login` also works for SDK credentials, but a deployed server needs the API key.
 
 ## Modules (Phase 5 — Automations)
 
@@ -245,6 +265,7 @@ src/
     supabase/          browser, server, admin and proxy clients
     money.ts           decimal-safe money helpers
     finance/calc.ts    financial formulas (ROI, ROAS, CPM, variance, …) with N/A for zero denominators
+    ai/                assistant: tools, tool loop, prompt, figure check (server-only)
     pdf/, xlsx/        PDF (pdf-lib) and Excel (hand-written OOXML via fflate) writers
   proxy.ts             session refresh and route protection (Next 16 "proxy", formerly middleware)
 supabase/
@@ -265,7 +286,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | 3. Financial Intelligence | Financial tables, revenue and expense entry, budgets, calculation engine, client and campaign dashboards, invoices UI, reports (PDF/Excel) | ✅ Done |
 | 4. Creative Studio | Content planner, production, media library, approvals, client portal | ✅ Done |
 | 5. Automations | Meta, Google Ads and TikTok integrations, sync, file imports, attribution, alerts, notifications, forecasting | ✅ Done (connectors verified against a local simulator only) |
-| 6. AI | Assistant grounded in authorized AgencyOS data | Next |
+| 6. AI | Assistant grounded in authorized AgencyOS data: questions, insights, campaign briefs, client reports | ✅ Done (verified against a local stand-in API only; see below) |
 
 ## Notes
 - The shadcn/ui CLI wasn't used. The components in `src/components/ui` follow shadcn's pattern (Radix, `cva`, `cn`) and are owned in-repo.

@@ -138,9 +138,10 @@ async function login(page, who) {
     await page.goto(`${BASE}/settings/audit`);
     await page.getByText("Pyramid Telecom").first().waitFor();
   });
-  await step("placeholder modules are clearly labelled", async () => {
+  await step("AI assistant page loads (chat, or setup steps when no key is configured)", async () => {
     await page.goto(`${BASE}/ai`);
-    await page.getByText("Scheduled · Phase 6").waitFor();
+    await page.getByRole("heading", { name: "AI Assistant" }).waitFor();
+    await page.locator("#ai-input, :text('ANTHROPIC_API_KEY')").first().waitFor();
   });
   await step("no client-side runtime errors", async () => assert.deepEqual(errors, []));
   await ctx.close();

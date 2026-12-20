@@ -22,6 +22,7 @@ import { Kpi, Pairs, SectionHeading, UtilizationBar, VarianceTable, rangePhrase 
 import { PerformanceBadge, SourceNote } from "@/features/finance/badges";
 import { AddPerformanceButton, BudgetButton, PerformanceRowActions } from "@/features/finance/plan-forms";
 import { RecordExpenseButton, RecordRevenueButton } from "@/features/finance/entry-forms";
+import { AskAiLink } from "@/features/ai/ask-ai-link";
 import { CATEGORY_LABEL, PLATFORM_LABEL } from "@/features/finance/schema";
 
 export const metadata: Metadata = { title: "Campaign Financials" };
@@ -88,13 +89,16 @@ export default async function CampaignFinancePage({ params, searchParams }: { pa
               <span aria-hidden>·</span><Link href={`/projects/${id}`} className="hover:text-gold">Campaign workspace</Link>
             </p>
           </div>
-          {canWrite && (
-            <div className="flex flex-wrap items-center gap-2">
-              <BudgetButton campaignId={id} budget={budget} currencies={options.currencies} defaultCurrency={campaign.currency} />
-              <RecordExpenseButton options={entry} defaults={defaults} variant="secondary" />
-              <RecordRevenueButton options={entry} defaults={defaults} />
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <AskAiLink ctx={ctx} question={`Analyze the profitability of the campaign "${campaign.name}": profit, ROI, ROAS, budget pacing, and what to change.`} />
+            {canWrite && (
+              <>
+                <BudgetButton campaignId={id} budget={budget} currencies={options.currencies} defaultCurrency={campaign.currency} />
+                <RecordExpenseButton options={entry} defaults={defaults} variant="secondary" />
+                <RecordRevenueButton options={entry} defaults={defaults} />
+              </>
+            )}
+          </div>
         </div>
       </div>
 

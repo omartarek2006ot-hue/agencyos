@@ -18,6 +18,7 @@ import { EMPLOYMENT_TYPES } from "@/features/settings/schema";
 import { AVAILABILITY, AVAILABILITY_LABELS } from "@/features/team/schema";
 import { listTeam, parseTeamParams, teamDepartments } from "@/features/team/queries";
 import { LoadCell } from "@/features/team/load-cell";
+import { AskAiLink } from "@/features/ai/ask-ai-link";
 
 export const metadata: Metadata = { title: "Team" };
 
@@ -37,9 +38,12 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
         eyebrow="Operations"
         title="Team"
         description="Who is on the team, what they are working on and who has room for more."
-        actions={ctx.permissions.has("users.manage") ? (
-          <Link href="/settings/users" className="text-[13px] text-muted underline-offset-4 hover:text-foreground hover:underline">Add people in Users &amp; Permissions</Link>
-        ) : null}
+        actions={<>
+          {ctx.permissions.has("users.manage") && (
+            <Link href="/settings/users" className="text-[13px] text-muted underline-offset-4 hover:text-foreground hover:underline">Add people in Users &amp; Permissions</Link>
+          )}
+          <AskAiLink ctx={ctx} question="Summarize the team's workload: who is over capacity, who has room, and which overdue tasks need attention." />
+        </>}
       />
       <FilterBar>
         <SearchBox placeholder="Search people" className="sm:w-56" />

@@ -23,6 +23,7 @@ import { SourceNote } from "@/features/finance/badges";
 import { ProfileForm } from "@/features/finance/plan-forms";
 import { RecordExpenseButton, RecordRevenueButton } from "@/features/finance/entry-forms";
 import { PAYMENT_METHOD_LABEL } from "@/features/finance/schema";
+import { AskAiLink } from "@/features/ai/ask-ai-link";
 
 export const metadata: Metadata = { title: "Client Financials" };
 
@@ -69,12 +70,15 @@ export default async function ClientFinancePage({ params, searchParams }: { para
               <Link href={`/clients/${id}`} className="hover:text-gold">Client profile</Link>
             </p>
           </div>
-          {canWrite && (
-            <div className="flex flex-wrap items-center gap-2">
-              <RecordExpenseButton options={entry} defaults={{ clientId: id }} variant="secondary" />
-              <RecordRevenueButton options={entry} defaults={{ clientId: id }} />
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <AskAiLink ctx={ctx} question={`Summarize ${client.name}'s performance over the last 90 days: campaign profitability, budget pacing, outstanding invoices, and what to improve.`} />
+            {canWrite && (
+              <>
+                <RecordExpenseButton options={entry} defaults={{ clientId: id }} variant="secondary" />
+                <RecordRevenueButton options={entry} defaults={{ clientId: id }} />
+              </>
+            )}
+          </div>
         </div>
       </div>
 

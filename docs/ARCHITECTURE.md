@@ -85,6 +85,23 @@ The aggregates return totals; every ratio (ROI, ROAS, margin, CPM, CPC, CTR, CPA
 
 Server code: `src/lib/integrations/*` (OAuth, HTTP with error classification, per-platform normalizers, the sync engine and the scheduler), `src/app/api/integrations/[platform]/{connect,callback}`, `src/app/api/cron/automations`, and `src/lib/imports/*` (CSV/XLSX parsing and validation). All of it is `server-only`; no platform credential or token ever reaches the browser.
 
+### Added in Phase 6 (AI assistant, migration 0010)
+
+| Area | Tables and functions |
+|---|---|
+| Conversations | `ai_conversations` (owner, title). Readable, renamable and deletable only by their author while the author has `ai.use`; created only by the server. |
+| Messages | `ai_messages` (role, visible content, `api_messages` = the exact API blocks of the turn for replay, `sources`, `unverified` figures, status, model, token usage). Inserted only with the service role after the route has checked the session and `ai.use`; a trigger checks the message matches its conversation's organization and user; rows can never be updated. |
+| Usage | `ai_usage_summary(org, from, to)`: per-member counts and tokens for `users.manage`, never content. |
+
+Server code (`server-only`):
+- `src/lib/ai/tools.ts`: 13 read-only tools. Each has a permission list, a Zod input schema and a JSON schema for the API, and runs existing queries with the user's own Supabase client, so RLS applies.
+- `src/lib/ai/assistant.ts`: the tool loop on the Messages API. It streams with adaptive thinking, effort, refusal fallbacks and prompt caching; validates every tool input; handles `refusal`, `max_tokens` and `pause_turn`; replays earlier turns unchanged; enforces the daily limit; and stores the turn.
+- `src/lib/ai/grounding.ts`: the figure check.
+- `src/lib/ai/prompt.ts`: the stable system prompt and the per-request context block.
+- `src/app/api/ai/chat/route.ts`: a same-origin POST that streams newline-delimited JSON events (`conversation`, `tool`, `text`, `done`, `error`).
+
+The browser sends only the question and the conversation ID.
+
 ## Roles → permissions
 Defined in `20261219000001_foundation.sql`. Summary:
 - **Owner:** everything.

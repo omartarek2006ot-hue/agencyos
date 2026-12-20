@@ -100,6 +100,10 @@ export const DETAIL_ROUTES = {
   "/finance/ledger?tab=rates": "finance.read",
   [`/finance/reports?scope=campaign&campaign=${aProject.id}`]: "finance.read",
   [`/finance/reports?scope=client&client=${aClient.id}`]: "finance.read",
+  "/ai/usage": "users.manage",
+  "/ai/usage?days=7": "users.manage",
+  "/ai?q=How%20is%20the%20agency%20doing%3F": "ai.use",
+  "/ai?c=00000000-0000-0000-0000-000000000000": "ai.use",
 };
 const ALL_ROUTES = { ...ROUTES, ...DETAIL_ROUTES };
 const pathOf = (route) => route.split("?")[0];
