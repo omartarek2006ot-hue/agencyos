@@ -31,6 +31,8 @@ cp .env.example .env.local
 
 ### 3. Database
 
+> **Putting it online:** see [docs/DEPLOY.md](docs/DEPLOY.md) for hosting on Supabase and Vercel, including environment variables and the scheduler.
+
 **Option A: hosted Supabase project**
 1. Create a project at supabase.com.
 2. Apply the migrations in `supabase/migrations/` in filename order. Either paste each one into the SQL editor, or run:
@@ -272,6 +274,7 @@ supabase/
   migrations/          SQL migrations (source of truth for schema, RLS and triggers)
   tests/               SQL RLS and integrity tests
 scripts/seed-demo.ts   DEMO data seed
+site/                  static project page published on GitHub Pages (a description of the app, not the app)
 tests/unit, tests/e2e
 ```
 
